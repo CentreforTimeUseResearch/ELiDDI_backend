@@ -123,6 +123,12 @@ Work in progress ([ELiDDI ADR 0010](../ELiDDI/docs/adr/0010-backend-serves-the-n
 
 The address to fetch comes from a link a Respondent clicks, so it is untrusted: it must be an origin listed in `ELIDDI_CORS_ORIGINS` (the study's site, **origin only**, as for login), and this is the one place `*` is **not** accepted, because with `*` any address would be fetched for anyone. Only `https` is used (`http` for `localhost` in debug mode); a query string, a fragment or a login in the address, a redirect to another origin, a file over 1 MB, or anything that is not a JSON object is refused. Set `ELIDDI_STUDY_TIMEOUT` (seconds, default `5`) and `ELIDDI_STUDY_CACHE_SECONDS` (default `300`; `0` turns the cache off) to change the limits.
 
+### Rendering a card
+
+`app/nojs/cards.py` renders one 10-minute card of the diary as HTML, a port of `createCardHTML` in ELiDDI's `scripts/lib/generateNoJs.js`. It is pure (no routes, no state): `prepare_dimensions(config['timeline'])` flattens each Dimension's options, `card_html(dimensions, time_slot, card_num, chunk, messages)` returns the `<li>`, and `data_lists(dimensions)` the `<datalist>`s (free-text Dimensions only). Field names follow [ELiDDI ADR 0004](../ELiDDI/docs/adr/0004-no-js-form-submission-format.md) (`{chunk}_{cardNum}-{dimension}`), so the same Diary can be read whichever layer wrote it. Everything from the config and the messages is HTML-escaped, and a message's `{placeholders}` are filled by a plain substitution (never `str.format`).
+
+`tests/fixtures/config.json` is a copy of ELiDDI's `config/config.json`, used to check the field names against what the JavaScript generator writes. Refresh it when the ADR 0004 contract changes.
+
 ## Respondent state
 
 `GET /state` and `PUT /state` (both need the login token) keep a Respondent's in-progress state, so they can carry on from another device. The rules are ELiDDI's `docs/adr/0007-server-sync-model.md`. The server stores the state as one JSON snapshot per Respondent and does not read what is in it. The Respondent always comes from the token, so nobody can reach another Respondent's state.
