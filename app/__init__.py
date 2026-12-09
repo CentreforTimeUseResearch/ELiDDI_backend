@@ -10,6 +10,7 @@ from .cli import create_respondents_command
 from .cors import add_cors, parse_origins
 from .export import export as export_blueprint
 from .export import export_submissions_command
+from .nojs.pages import diary as diary_blueprint
 from .state import state as state_blueprint
 from .submissions import submissions
 
@@ -88,6 +89,7 @@ def create_app(data_dir=None, database=None, dummy_respondents=None, cors_origin
     app.register_blueprint(auth_blueprint)
     app.register_blueprint(state_blueprint)
     app.register_blueprint(export_blueprint)
+    app.register_blueprint(diary_blueprint)
     add_cors(app)
     app.cli.add_command(create_respondents_command)
     app.cli.add_command(export_submissions_command)
