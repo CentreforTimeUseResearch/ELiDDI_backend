@@ -117,6 +117,12 @@ flask --app app create-respondents 50 > codes.txt     # in Docker: docker compos
 
 Makes that many Respondents and prints their codes once, one per line. Only a hash is stored, so a lost list cannot be recovered. This is the stopgap until it is decided how codes reach Respondents (probably email). On a production server use `deploy/eliddi-admin` instead (see [docs/production.md](docs/production.md)).
 
+## The no-JS diary: fetching a study's config
+
+Work in progress ([ELiDDI ADR 0010](../ELiDDI/docs/adr/0010-backend-serves-the-no-js-diary.md)): this backend will serve the no-JS version of a study's diary, rendered from the study's own config. A study publishes `config.json` and `messages.json` beside its pages, and `app/study.py` fetches them (`fetch_study(site)`), cached for a few minutes. The page route that uses it comes in the next issue.
+
+The address to fetch comes from a link a Respondent clicks, so it is untrusted: it must be an origin listed in `ELIDDI_CORS_ORIGINS` (the study's site, **origin only**, as for login), and this is the one place `*` is **not** accepted, because with `*` any address would be fetched for anyone. Only `https` is used (`http` for `localhost` in debug mode); a query string, a fragment or a login in the address, a redirect to another origin, a file over 1 MB, or anything that is not a JSON object is refused. Set `ELIDDI_STUDY_TIMEOUT` (seconds, default `5`) and `ELIDDI_STUDY_CACHE_SECONDS` (default `300`; `0` turns the cache off) to change the limits.
+
 ## Respondent state
 
 `GET /state` and `PUT /state` (both need the login token) keep a Respondent's in-progress state, so they can carry on from another device. The rules are ELiDDI's `docs/adr/0007-server-sync-model.md`. The server stores the state as one JSON snapshot per Respondent and does not read what is in it. The Respondent always comes from the token, so nobody can reach another Respondent's state.

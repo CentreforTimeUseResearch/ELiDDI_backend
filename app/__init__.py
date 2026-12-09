@@ -49,6 +49,9 @@ def create_app(data_dir=None, database=None, dummy_respondents=None, cors_origin
     app.config['CODE_HASH_KEY'] = codes.load_hash_key(app.config['DATABASE'].parent, os.environ)
 
     app.config['STATE_MAX_BYTES'] = env_int('ELIDDI_STATE_MAX_BYTES', 1_000_000)
+    # the no-JS diary fetches a study's config from its site (see study.py)
+    app.config['STUDY_TIMEOUT'] = env_int('ELIDDI_STUDY_TIMEOUT', 5)  # seconds
+    app.config['STUDY_CACHE_SECONDS'] = env_int('ELIDDI_STUDY_CACHE_SECONDS', 300)
     if cors_origins is None:
         cors_origins = os.environ.get('ELIDDI_CORS_ORIGINS')
     app.config['CORS_ORIGINS'] = parse_origins(cors_origins)
