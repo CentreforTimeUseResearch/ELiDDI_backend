@@ -126,13 +126,14 @@ def _dimension_input(chunk, card_num, dimension, messages):
     return ''
 
 
-def card_html(dimensions, time_slot, card_num, chunk, messages):
+def card_html(dimensions, time_slot, card_num, chunk, messages, nav=''):
     """One card as an <li>: `dimensions` is prepare_dimensions' output, `time_slot`
-    the label shown ("04:00 - 04:09"), `card_num` and `chunk` both 1-based."""
+    the label shown ("04:00 - 04:09"), `card_num` and `chunk` both 1-based, `nav`
+    ready-made (escaped) HTML for the card's links, or none."""
     inputs = ''.join(_dimension_input(chunk, card_num, d, messages) for d in dimensions)
     continued = _single_checkbox(f'{chunk}_{card_num}-{CONTINUED}', tr(messages, 'noJs.continueUntilNext'))
     first = ' firstHeader' if card_num == 1 else ''
     return (
         f'<li id="{chunk}_{card_num}" class="card-tenMinutes gridRow{first}">'
-        f'<h3>{escape(time_slot)}</h3>{inputs}{continued}</li>'
+        f'<h3>{escape(time_slot)}</h3>{inputs}{continued}{nav}</li>'
     )

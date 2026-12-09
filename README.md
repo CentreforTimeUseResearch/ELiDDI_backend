@@ -119,7 +119,7 @@ Makes that many Respondents and prints their codes once, one per line. Only a ha
 
 ## The no-JS diary: fetching a study's config
 
-Work in progress ([ELiDDI ADR 0010](../ELiDDI/docs/adr/0010-backend-serves-the-no-js-diary.md)): this backend will serve the no-JS version of a study's diary, rendered from the study's own config. A study publishes `config.json` and `messages.json` beside its pages, and `app/study.py` fetches them (`fetch_study(site)`), cached for a few minutes. The page route that uses it comes in the next issue.
+Work in progress ([ELiDDI ADR 0010](../ELiDDI/docs/adr/0010-backend-serves-the-no-js-diary.md)): this backend will serve the no-JS version of a study's diary, rendered from the study's own config. A study publishes `config.json` and `messages.json` beside its pages, and `app/study.py` fetches them (`fetch_study(site)`), cached for a few minutes. `GET /diary?site=<study address>` (chunk 1) and `GET /diary/<n>?site=...` (n from 1 to 8, three hours each) serve the diary as a plain HTML form with no script. Posting it is not handled yet, so a POST answers `405`.
 
 The address to fetch comes from a link a Respondent clicks, so it is untrusted: it must be an origin listed in `ELIDDI_CORS_ORIGINS` (the study's site, **origin only**, as for login), and this is the one place `*` is **not** accepted, because with `*` any address would be fetched for anyone. Only `https` is used (`http` for `localhost` in debug mode); a query string, a fragment or a login in the address, a redirect to another origin, a file over 1 MB, or anything that is not a JSON object is refused. Set `ELIDDI_STUDY_TIMEOUT` (seconds, default `5`) and `ELIDDI_STUDY_CACHE_SECONDS` (default `300`; `0` turns the cache off) to change the limits.
 
@@ -128,6 +128,19 @@ The address to fetch comes from a link a Respondent clicks, so it is untrusted: 
 `app/nojs/cards.py` renders one 10-minute card of the diary as HTML, a port of `createCardHTML` in ELiDDI's `scripts/lib/generateNoJs.js`. It is pure (no routes, no state): `prepare_dimensions(config['timeline'])` flattens each Dimension's options, `card_html(dimensions, time_slot, card_num, chunk, messages)` returns the `<li>`, and `data_lists(dimensions)` the `<datalist>`s (free-text Dimensions only). Field names follow [ELiDDI ADR 0004](../ELiDDI/docs/adr/0004-no-js-form-submission-format.md) (`{chunk}_{cardNum}-{dimension}`), so the same Diary can be read whichever layer wrote it. Everything from the config and the messages is HTML-escaped, and a message's `{placeholders}` are filled by a plain substitution (never `str.format`).
 
 `tests/fixtures/config.json` is a copy of ELiDDI's `config/config.json`, used to check the field names against what the JavaScript generator writes. Refresh it when the ADR 0004 contract changes.
+
+### Opening the no-JS diary locally
+
+Serve a study's `config.json` and `messages.json` from any static server, list that origin, and open the page:
+
+```bash
+# in a folder holding config.json and messages.json
+python -m http.server 8765
+# in this repo (http is accepted for localhost in debug mode only)
+ELIDDI_CORS_ORIGINS=http://localhost:8765 FLASK_DEBUG=1 flask --app app run -p 5055
+```
+
+then open `http://localhost:5055/diary?site=http%3A%2F%2Flocalhost%3A8765`. `messages.json` is the message catalogue (ELiDDI `src/i18n`, ADR 0008) with at least the `noJs.*` keys; until ELiDDI#333 publishes the two files with a study, write them by hand.
 
 ## Respondent state
 
