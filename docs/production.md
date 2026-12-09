@@ -77,6 +77,8 @@ Edit the file: paste the key as `ELIDDI_CODE_HASH_KEY`, and set `ELIDDI_CORS_ORI
 | `ELIDDI_LOGIN_MAX_FAILURES`   | `10`                          | Wrong codes allowed from one address within `ELIDDI_LOGIN_WINDOW`, after which it gets `429` until they age out.                                       |
 | `ELIDDI_LOGIN_WINDOW`         | `900` (15 minutes)            | See above, in seconds.                                                                                                                                |
 | `ELIDDI_STATE_MAX_BYTES`      | `1000000`                     | The largest saved diary the server accepts. Keep `client_max_body_size` in nginx above it.                                                            |
+| `ELIDDI_STUDY_TIMEOUT`        | `5`                           | Seconds to wait for a study's site when fetching its config for the no-JS diary. The site's origin must be listed in `ELIDDI_CORS_ORIGINS` (never `*`). |
+| `ELIDDI_STUDY_CACHE_SECONDS`  | `300`                         | How long a fetched study config is reused. `0` turns the cache off.                                                                                        |
 | `ELIDDI_CODE_LENGTH`, `ELIDDI_CODE_ALPHABET` | 8 characters, no look-alikes | The shape of a login code. Change only if you also change how codes are issued.                                                  |
 
 If a setting is unsafe for production the service says so in its log at start-up ("Unsafe for production: …"). A clean start has no such lines.
