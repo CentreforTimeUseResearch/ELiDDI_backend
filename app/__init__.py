@@ -11,6 +11,7 @@ from .cors import add_cors, parse_origins
 from .export import export as export_blueprint
 from .export import export_submissions_command
 from .nojs.pages import diary as diary_blueprint
+from .registration import registration as registration_blueprint
 from .state import state as state_blueprint
 from .submissions import submissions
 
@@ -61,6 +62,9 @@ def create_app(data_dir=None, database=None, dummy_respondents=None, cors_origin
     # the shared password for the temporary GET /admin/export (see export.py).
     # Unset or empty: the route does not exist.
     app.config['EXPORT_PASSWORD'] = os.environ.get('ELIDDI_EXPORT_PASSWORD') or None
+    # the bearer key of the registration system (see registration.py). Unset or
+    # empty: the registration routes do not exist.
+    app.config['REGISTRATION_KEY'] = os.environ.get('ELIDDI_REGISTRATION_KEY') or None
     app.config['TOKEN_LIFETIME'] = env_int('ELIDDI_TOKEN_LIFETIME', 12 * 60 * 60)  # seconds
     app.config['LOGIN_MAX_FAILURES'] = env_int('ELIDDI_LOGIN_MAX_FAILURES', 10)
     app.config['LOGIN_WINDOW'] = env_int('ELIDDI_LOGIN_WINDOW', 15 * 60)  # seconds
@@ -89,6 +93,7 @@ def create_app(data_dir=None, database=None, dummy_respondents=None, cors_origin
     app.register_blueprint(auth_blueprint)
     app.register_blueprint(state_blueprint)
     app.register_blueprint(export_blueprint)
+    app.register_blueprint(registration_blueprint)
     app.register_blueprint(diary_blueprint)
     add_cors(app)
     app.cli.add_command(create_respondents_command)
@@ -123,6 +128,12 @@ def warn_about_unsafe_settings(app, dummy_respondents):
         problems.append(
             'ELIDDI_EXPORT_PASSWORD is shorter than 16 characters: it is the only thing between '
             'the internet and every submitted Diary. Use a long random string.'
+        )
+    registration_key = app.config['REGISTRATION_KEY']
+    if registration_key and len(registration_key) < 16:
+        problems.append(
+            'ELIDDI_REGISTRATION_KEY is shorter than 16 characters: it lets its holder make login '
+            'codes. Use a long random string.'
         )
     for problem in problems:
         app.logger.warning('Unsafe for production: %s', problem)
