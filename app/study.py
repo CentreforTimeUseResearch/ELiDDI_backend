@@ -25,7 +25,7 @@ from urllib.parse import urljoin, urlsplit
 
 from flask import current_app
 
-from .submissions import EXPERIMENT_ID
+from .patterns import EXPERIMENT_ID
 
 # the largest file accepted from a study's site (a config is about 100 kB)
 MAX_BYTES = 1_000_000

@@ -6,11 +6,11 @@ from datetime import datetime, timezone
 from flask import Blueprint, current_app, g, jsonify, request
 
 from . import auth, db
+from .patterns import EXPERIMENT_ID
 
 submissions = Blueprint('submissions', __name__)
 
-# Both values become part of a path, so only accept what is safe there
-EXPERIMENT_ID = re.compile(r'[A-Za-z0-9_-]{1,64}')
+# The date becomes part of a path too (see patterns.py for the experimentID)
 DATE = re.compile(r'\d{4}-\d{2}-\d{2}')
 
 

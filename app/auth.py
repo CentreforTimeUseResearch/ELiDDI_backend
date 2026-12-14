@@ -6,6 +6,7 @@ from functools import wraps
 from flask import Blueprint, current_app, g, jsonify, request
 
 from . import codes, db
+from .patterns import EXPERIMENT_ID
 
 auth = Blueprint('auth', __name__)
 
@@ -62,6 +63,12 @@ def login():
     code = body.get('code') if isinstance(body, dict) else None
     if not isinstance(code, str):
         return jsonify(error='body must be a JSON object with a "code"'), 400
+    # optional: sent by a page of a study, so a code registered for another study is refused
+    experiment_id = body.get('experimentID')
+    if experiment_id is not None and (
+        not isinstance(experiment_id, str) or not EXPERIMENT_ID.fullmatch(experiment_id)
+    ):
+        return jsonify(error='experimentID is invalid'), 400
 
     conn = db.get_db()
     ip = request.remote_addr or 'unknown'
@@ -75,8 +82,16 @@ def login():
     # The code is looked up by its keyed hash. The attacker cannot compute that
     # hash without the key, so how long the lookup takes tells them nothing.
     code_hash = codes.hash_code(code, current_app.config['CODE_HASH_KEY'])
-    respondent = conn.execute('SELECT id FROM respondents WHERE code_hash = ?', (code_hash,)).fetchone()
-    if respondent is None:
+    respondent = conn.execute(
+        'SELECT id, experiment_id, revoked_at FROM respondents WHERE code_hash = ?', (code_hash,)
+    ).fetchone()
+    # A revoked code, or one registered for another study, fails exactly like a
+    # code that does not exist (ADR 0011). A Respondent with no study works anywhere.
+    if (
+        respondent is None
+        or respondent['revoked_at'] is not None
+        or (respondent['experiment_id'] is not None and respondent['experiment_id'] != experiment_id)
+    ):
         conn.execute('INSERT INTO login_failures (ip, failed_at) VALUES (?, ?)', (ip, to_text(utcnow())))
         return jsonify(error='invalid code'), 401
 
