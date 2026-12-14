@@ -6,8 +6,12 @@ from . import codes, db
 
 # The id is random and opaque, not a counter: it goes to the browser at login
 # and reveals nothing about how many Respondents there are
+def new_id():
+    return str(uuid.uuid4())
+
+
 def create_respondent(conn, code, key):
-    respondent_id = str(uuid.uuid4())
+    respondent_id = new_id()
     conn.execute(
         'INSERT INTO respondents (id, code_hash) VALUES (?, ?)',
         (respondent_id, codes.hash_code(code, key)),

@@ -21,6 +21,9 @@ def add_cors(app):
 
     @app.after_request
     def set_headers(response):
+        # server-to-server only: a page must never be allowed to call it
+        if request.path.startswith('/registration'):
+            return response
         origin = request.headers.get('Origin', '').rstrip('/')
         if '*' in allowed:
             response.headers['Access-Control-Allow-Origin'] = '*'
