@@ -47,12 +47,13 @@ SQLite, through Python's built-in `sqlite3` module (no extra dependency). The fi
 
 Tables (see `app/migrations/0001_initial.sql` for the columns and the reasoning):
 
-| Table               | Holds                                                                 |
-| ------------------- | --------------------------------------------------------------------- |
-| `respondents`       | a random opaque id and the hash of the Respondent's login code        |
-| `diary_states`      | a Respondent's in-progress state, with a revision number              |
-| `submissions`       | each Diary sent through `POST /submit`, as received                   |
-| `schema_migrations` | which migrations have been applied                                    |
+| Table               | Holds                                                                                                                                                                                              |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `respondents`       | a random opaque id and the hash of the Respondent's login code; for a registered Respondent also the study, an opaque reference and when the code was revoked (all empty for ones made by the CLI) |
+| `diary_states`      | a Respondent's in-progress state, with a revision number                                                                                                                                           |
+| `submissions`       | each Diary sent through `POST /submit`, as received                                                                                                                                                |
+| `registration_log`  | one row per registration call: when, which operation, which study, how many (never a code, key or reference)                                                                                       |
+| `schema_migrations` | which migrations have been applied                                                                                                                                                                 |
 
 ### Migrations
 
@@ -86,12 +87,12 @@ The codes are kept in `dummy_codes.json` next to the database, so a restart logs
 
 Send the token on later requests as `Authorization: Bearer <token>`. The `respondentId` is a random, non-secret id the page uses to key its local copy of the diary; it is not a credential.
 
-| Status | When                                                                                         |
-| ------ | -------------------------------------------------------------------------------------------- |
-| 200    | the code is known                                                                            |
-| 400    | the body is not a JSON object with a string `code`                                           |
+| Status | When                                                                                          |
+| ------ | --------------------------------------------------------------------------------------------- |
+| 200    | the code is known                                                                             |
+| 400    | the body is not a JSON object with a string `code`                                            |
 | 401    | the code is not known. Every kind of wrong code (bad length, unknown, empty) answers the same |
-| 429    | too many failed attempts from this address. `Retry-After` says how many seconds to wait      |
+| 429    | too many failed attempts from this address. `Retry-After` says how many seconds to wait       |
 
 `POST /logout` (needs the token) ends that one login; the Respondent's other devices stay logged in. A missing, unknown or expired token gets `401` with `WWW-Authenticate: Bearer`.
 
@@ -155,11 +156,11 @@ PUT /state   <- { baseRevision, stateVersion, state }
 
 `baseRevision` is the revision the browser last saw (0 if it has seen none). A write built on anything else is refused with `409` and the current snapshot, so the browser can reconcile and try again; this is how two devices avoid overwriting each other. If nothing is stored yet, the `409` is just `{ "revision": 0 }`.
 
-| Status | When                                                                                  |
-| ------ | ------------------------------------------------------------------------------------- |
-| 400    | the body is not a JSON object                                                         |
-| 401    | missing, unknown or expired token                                                     |
-| 413    | the body is over `ELIDDI_STATE_MAX_BYTES` (default 1,000,000)                         |
+| Status | When                                                                                                      |
+| ------ | --------------------------------------------------------------------------------------------------------- |
+| 400    | the body is not a JSON object                                                                             |
+| 401    | missing, unknown or expired token                                                                         |
+| 413    | the body is over `ELIDDI_STATE_MAX_BYTES` (default 1,000,000)                                             |
 | 422    | `baseRevision` is not a whole number ≥ 0, `stateVersion` not a whole number ≥ 1, or `state` not an object |
 
 `stateVersion` is stored with the snapshot and handed back unchanged; the browser uses it to tell whether it understands what it was given.
