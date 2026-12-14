@@ -171,3 +171,135 @@ def test_a_short_key_is_warned_about(tmp_path, monkeypatch, caplog):
     monkeypatch.setenv('ELIDDI_REGISTRATION_KEY', 'short')
     create_app(data_dir=tmp_path / 'd', database=tmp_path / 'e.sqlite3')
     assert 'ELIDDI_REGISTRATION_KEY is shorter than 16' in caplog.text
+
+
+# ---- reissue, revoke, erase
+
+def call(client, operation, items, key=KEY):
+    return client.post(
+        f'{URL}/{operation}', json={'respondents': items}, headers={'Authorization': f'Bearer {key}'}
+    )
+
+
+def login(client, code, experiment='mumtime'):
+    return client.post('/login', json={'code': code, 'experimentID': experiment})
+
+
+def seed(client, app, reference='p-1', experiment='mumtime'):
+    """A registered Respondent with a saved diary, a login and two submissions."""
+    code = register(client, [item(reference, experiment)]).get_json()['results'][0]['code']
+    token = login(client, code, experiment).get_json()['token']
+    headers = {'Authorization': f'Bearer {token}'}
+    assert client.put('/state', json={'baseRevision': 0, 'stateVersion': 1, 'state': {'a': 1}}, headers=headers).status_code in (200, 201)
+    for day in ('2026-10-28', '2026-10-29'):
+        payload = {'experimentID': experiment, 'date': day, 'status': 100, 'timelines': []}
+        assert client.post('/submit', json=payload, headers=headers).status_code == 201
+    return code, token
+
+
+@pytest.mark.parametrize('operation', ['reissue', 'revoke', 'erase'])
+def test_each_call_needs_the_key_and_is_not_for_browsers(client, operation):
+    assert call(client, operation, [item()], key='wrong').status_code == 401
+    assert client.options(f'{URL}/{operation}').status_code == 405
+
+
+@pytest.mark.parametrize('operation', ['reissue', 'revoke', 'erase'])
+def test_each_call_is_404_with_no_key_set(tmp_path, operation):
+    app = create_app(data_dir=tmp_path / 'd', database=tmp_path / 'e.sqlite3')
+    assert call(app.test_client(), operation, [item()]).status_code == 404
+
+
+@pytest.mark.parametrize('operation', ['reissue', 'revoke', 'erase'])
+def test_each_call_rejects_a_bad_list_whole(client, app, operation):
+    seed(client, app)
+    assert call(client, operation, [item(), item('x', 'bad id!')]).status_code == 400
+    assert call(client, operation, []).status_code == 400
+    assert rows(app, 'SELECT revoked_at FROM respondents')[0]['revoked_at'] is None
+
+
+def test_reissue_replaces_the_code_and_keeps_the_data(client, app):
+    old, _ = seed(client, app)
+    before = rows(app, 'SELECT * FROM submissions')
+    result = call(client, 'reissue', [item()]).get_json()['results'][0]
+    assert result['status'] == 'reissued' and result['code'] != old
+    assert login(client, old).status_code == 401
+    token = login(client, result['code']).get_json()['token']
+    state = client.get('/state', headers={'Authorization': f'Bearer {token}'})
+    assert state.get_json()['state'] == {'a': 1}
+    assert [tuple(r) for r in rows(app, 'SELECT * FROM submissions')] == [tuple(r) for r in before]
+
+
+def test_a_reissued_code_is_stored_only_as_a_hash(client, app):
+    seed(client, app)
+    code = call(client, 'reissue', [item()]).get_json()['results'][0]['code']
+    assert rows(app, 'SELECT code_hash FROM respondents')[0]['code_hash'] == codes.hash_code(
+        code, app.config['CODE_HASH_KEY']
+    )
+
+
+def test_a_revoked_respondent_gets_no_new_code(client, app):
+    seed(client, app)
+    call(client, 'revoke', [item()])
+    assert call(client, 'reissue', [item()]).get_json()['results'][0] == {
+        'reference': 'p-1', 'experimentID': 'mumtime', 'status': 'revoked'
+    }
+
+
+def test_revoke_blocks_login_and_ends_open_logins_and_keeps_the_data(client, app):
+    code, token = seed(client, app)
+    assert call(client, 'revoke', [item()]).get_json()['results'][0]['status'] == 'revoked'
+    assert login(client, code).status_code == 401
+    assert client.get('/state', headers={'Authorization': f'Bearer {token}'}).status_code == 401
+    assert rows(app, 'SELECT COUNT(*) AS n FROM submissions')[0]['n'] == 2
+    assert rows(app, 'SELECT COUNT(*) AS n FROM diary_states')[0]['n'] == 1
+    assert call(client, 'revoke', [item()]).get_json()['results'][0]['status'] == 'already revoked'
+
+
+def test_revoked_submissions_are_still_exported(client, app):
+    from app.export import build_export
+
+    seed(client, app)
+    call(client, 'revoke', [item()])
+    assert build_export(db.connect(app.config['DATABASE']))['count'] == 2
+
+
+def test_erase_removes_the_respondent_and_everything_of_theirs_and_nobody_elses(client, app):
+    seed(client, app, 'gone')
+    seed(client, app, 'stays')
+    result = call(client, 'erase', [item('gone')]).get_json()['results'][0]
+    assert result == {
+        'reference': 'gone', 'experimentID': 'mumtime', 'status': 'erased',
+        'deleted': {'submissions': 2, 'states': 1, 'tokens': 1},
+    }
+    assert [r['reference'] for r in rows(app, 'SELECT reference FROM respondents')] == ['stays']
+    assert rows(app, 'SELECT COUNT(*) AS n FROM submissions')[0]['n'] == 2
+    assert rows(app, 'SELECT COUNT(*) AS n FROM diary_states')[0]['n'] == 1
+    assert rows(app, 'SELECT COUNT(*) AS n FROM tokens')[0]['n'] == 1
+    assert call(client, 'erase', [item('gone')]).get_json()['results'][0]['status'] == 'unknown reference'
+    # the reference can be registered again, as a new Respondent
+    assert register(client, [item('gone')]).get_json()['results'][0]['status'] == 'registered'
+
+
+def test_an_unknown_reference_is_reported_and_the_others_still_happen(client, app):
+    seed(client, app, 'a')
+    seed(client, app, 'b')
+    results = call(client, 'revoke', [item('a'), item('nope'), item('b', 'mumtime')]).get_json()['results']
+    assert [r['status'] for r in results] == ['revoked', 'unknown reference', 'revoked']
+    # a reference is looked up within its own study
+    other = call(client, 'erase', [item('a', 'another-study')]).get_json()['results'][0]
+    assert other['status'] == 'unknown reference'
+
+
+def test_each_operation_is_logged_with_counts_and_no_references(client, app):
+    seed(client, app, 'secret-ref')
+    seed(client, app, 'other-ref')
+    call(client, 'reissue', [item('secret-ref'), item('nope')])
+    call(client, 'revoke', [item('secret-ref')])
+    call(client, 'erase', [item('other-ref')])
+    call(client, 'revoke', [item('nope')])  # nothing changed: nothing logged
+    log = rows(app, 'SELECT operation, experiment_id, count FROM registration_log ORDER BY id')
+    assert [tuple(r) for r in log] == [
+        ('register', 'mumtime', 1), ('register', 'mumtime', 1),
+        ('reissue', 'mumtime', 1), ('revoke', 'mumtime', 1), ('erase', 'mumtime', 1),
+    ]
+    assert 'ref' not in str([tuple(r) for r in rows(app, 'SELECT * FROM registration_log')])

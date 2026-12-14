@@ -47,7 +47,16 @@ def test_the_doc_has_curl_examples():
 def test_each_curl_example_works(command, tmp_path, monkeypatch):
     monkeypatch.setenv('ELIDDI_REGISTRATION_KEY', KEY)
     app = create_app(data_dir=tmp_path / 'data', database=tmp_path / 'e.sqlite3')
+    client = app.test_client()
+    # reissue, revoke and erase act on someone who is already registered
+    client.post(
+        '/registration/respondents',
+        json={'respondents': [{'reference': 'p-0001', 'experimentID': 'mumtime'}]},
+        headers={'Authorization': f'Bearer {KEY}'},
+    )
     method, url, headers, body = parse(command.replace('$KEY', KEY))
     path = url.replace('$BACKEND', '')
-    response = app.test_client().open(path, method=method, headers=headers, data=body)
+    response = client.open(path, method=method, headers=headers, data=body)
     assert response.status_code == 200, response.get_data(as_text=True)
+    if path != '/registration/respondents':  # not 'already registered': the example reached someone
+        assert response.get_json()['results'][0]['status'] != 'unknown reference'

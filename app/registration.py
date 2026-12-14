@@ -79,11 +79,27 @@ def new_code(conn):
             return code, code_hash
 
 
-# Registers a list of Respondents in one transaction. Answers, in order, either
-# the new code (shown only now) or "already registered" for a reference that
-# this study already has.
-@registration.route('/respondents', methods=['POST'], provide_automatic_options=False)
-def register():
+def find(conn, item):
+    return conn.execute(
+        'SELECT id, revoked_at FROM respondents WHERE experiment_id = ? AND reference = ?',
+        (item['experimentID'], item['reference']),
+    ).fetchone()
+
+
+def log(conn, operation, counts):
+    # one row per study in the call: never a code, key or reference
+    for experiment_id, count in counts.items():
+        if count:
+            conn.execute(
+                'INSERT INTO registration_log (operation, experiment_id, count) VALUES (?, ?, ?)',
+                (operation, experiment_id, count),
+            )
+
+
+# The steps every call shares: the key, the list, one transaction. `apply(conn,
+# item)` does one item and returns (result fields, whether it changed anything);
+# a reference that is not registered is reported for that item and stops nothing.
+def run(operation, apply):
     failure = check_key()
     if failure is not None:
         return failure
@@ -93,35 +109,97 @@ def register():
         return error(problem, 400)
 
     results = []
-    created = {}
+    counts = {}
     conn = db.get_db()
     with db.transaction(conn):
         for item in items:
-            reference, experiment_id = item['reference'], item['experimentID']
-            known = conn.execute(
-                'SELECT 1 FROM respondents WHERE experiment_id = ? AND reference = ?',
-                (experiment_id, reference),
-            ).fetchone()
-            result = {'reference': reference, 'experimentID': experiment_id}
-            if known:
-                result['status'] = 'already registered'
-            else:
-                code, code_hash = new_code(conn)
-                conn.execute(
-                    'INSERT INTO respondents (id, code_hash, experiment_id, reference) VALUES (?, ?, ?, ?)',
-                    (respondent_store.new_id(), code_hash, experiment_id, reference),
-                )
-                result['status'] = 'registered'
-                result['code'] = codes.format_code(code)
-                created[experiment_id] = created.get(experiment_id, 0) + 1
-            results.append(result)
-        # one row per study in the call: never a code, key or reference
-        for experiment_id, count in created.items():
-            conn.execute(
-                'INSERT INTO registration_log (operation, experiment_id, count) VALUES (?, ?, ?)',
-                ('register', experiment_id, count),
-            )
+            fields, changed = apply(conn, item)
+            results.append({'reference': item['reference'], 'experimentID': item['experimentID'], **fields})
+            if changed:
+                counts[item['experimentID']] = counts.get(item['experimentID'], 0) + 1
+        log(conn, operation, counts)
 
     response = jsonify(results=results)
     response.headers['Cache-Control'] = 'no-store'
     return response
+
+
+UNKNOWN = {'status': 'unknown reference'}
+
+
+def route(path):
+    return registration.route(path, methods=['POST'], provide_automatic_options=False)
+
+
+# Registers a list of Respondents: either the new code (shown only now) or
+# "already registered" for a reference that this study already has.
+@route('/respondents')
+def register():
+    def apply(conn, item):
+        if find(conn, item):
+            return {'status': 'already registered'}, False
+        code, code_hash = new_code(conn)
+        conn.execute(
+            'INSERT INTO respondents (id, code_hash, experiment_id, reference) VALUES (?, ?, ?, ?)',
+            (respondent_store.new_id(), code_hash, item['experimentID'], item['reference']),
+        )
+        return {'status': 'registered', 'code': codes.format_code(code)}, True
+
+    return run('register', apply)
+
+
+# A new code; the old one stops working. The saved diary, submissions and
+# logins that are already open stay. A revoked Respondent gets no code: a new
+# code would not work either.
+@route('/respondents/reissue')
+def reissue():
+    def apply(conn, item):
+        found = find(conn, item)
+        if not found:
+            return UNKNOWN, False
+        if found['revoked_at'] is not None:
+            return {'status': 'revoked'}, False
+        code, code_hash = new_code(conn)
+        conn.execute('UPDATE respondents SET code_hash = ? WHERE id = ?', (code_hash, found['id']))
+        return {'status': 'reissued', 'code': codes.format_code(code)}, True
+
+    return run('reissue', apply)
+
+
+# Blocks login and ends every open login; the data stays (and stays in the export)
+@route('/respondents/revoke')
+def revoke():
+    def apply(conn, item):
+        found = find(conn, item)
+        if not found:
+            return UNKNOWN, False
+        if found['revoked_at'] is not None:
+            return {'status': 'already revoked'}, False
+        conn.execute(
+            'UPDATE respondents SET revoked_at = ? WHERE id = ?', (auth.to_text(auth.utcnow()), found['id'])
+        )
+        conn.execute('DELETE FROM tokens WHERE respondent_id = ?', (found['id'],))
+        return {'status': 'revoked'}, True
+
+    return run('revoke', apply)
+
+
+# Removes the Respondent, their saved diary, logins and every submission, and
+# says how many of each. Submissions do not cascade from the Respondent, so they
+# go first, explicitly.
+@route('/respondents/erase')
+def erase():
+    def apply(conn, item):
+        found = find(conn, item)
+        if not found:
+            return UNKNOWN, False
+        rid = found['id']
+        deleted = {
+            'submissions': conn.execute('DELETE FROM submissions WHERE respondent_id = ?', (rid,)).rowcount,
+            'states': conn.execute('SELECT COUNT(*) FROM diary_states WHERE respondent_id = ?', (rid,)).fetchone()[0],
+            'tokens': conn.execute('SELECT COUNT(*) FROM tokens WHERE respondent_id = ?', (rid,)).fetchone()[0],
+        }
+        conn.execute('DELETE FROM respondents WHERE id = ?', (rid,))  # cascades to the state and tokens
+        return {'status': 'erased', 'deleted': deleted}, True
+
+    return run('erase', apply)

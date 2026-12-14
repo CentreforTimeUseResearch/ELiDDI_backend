@@ -73,6 +73,71 @@ that is not JSON) answers `400` with `{"error": "..."}` naming the item, and
 
 The code can be typed with or without the hyphen, in any case.
 
+## Reissue, revoke and erase
+
+Three more calls, each by `reference`. They take the same body as register (1 to
+500 items of `{reference, experimentID}`), use the same key, and answer
+`{"results": [...]}` in the order sent, with the `reference` and `experimentID`
+of each item. A reference that is not registered for that study is reported for
+that item (`"status": "unknown reference"`) and the others still go ahead. A
+malformed item is a `400` for the whole call, as for register.
+
+### Reissue
+
+`POST /registration/respondents/reissue`: a new code for a lost one.
+
+```sh
+curl -X POST "$BACKEND/registration/respondents/reissue"   -H "Authorization: Bearer $KEY"   -H "Content-Type: application/json"   -d '{"respondents": [{"reference": "p-0001", "experimentID": "mumtime"}]}'
+```
+
+```json
+{ "results": [{ "reference": "p-0001", "experimentID": "mumtime", "status": "reissued", "code": "M4RT-9WHB" }] }
+```
+
+The old code stops working at once. The saved diary and submissions stay, and a
+login that is already open stays open until it ends. A revoked Respondent is
+answered `"status": "revoked"` with no code: revoke is for good.
+
+### Revoke
+
+`POST /registration/respondents/revoke`: for a Respondent who leaves but whose
+data stays in the research.
+
+```sh
+curl -X POST "$BACKEND/registration/respondents/revoke"   -H "Authorization: Bearer $KEY"   -H "Content-Type: application/json"   -d '{"respondents": [{"reference": "p-0001", "experimentID": "mumtime"}]}'
+```
+
+`"status": "revoked"` (or `"already revoked"`). Login is refused with the same
+`401` as a wrong code and every open login ends. Nothing is deleted: the saved
+diary and submissions stay, and the export still includes them.
+
+### Erase
+
+`POST /registration/respondents/erase`: for a withdrawal that must remove the data.
+
+```sh
+curl -X POST "$BACKEND/registration/respondents/erase"   -H "Authorization: Bearer $KEY"   -H "Content-Type: application/json"   -d '{"respondents": [{"reference": "p-0001", "experimentID": "mumtime"}]}'
+```
+
+```json
+{
+  "results": [
+    {
+      "reference": "p-0001",
+      "experimentID": "mumtime",
+      "status": "erased",
+      "deleted": { "submissions": 2, "states": 1, "tokens": 1 }
+    }
+  ]
+}
+```
+
+The Respondent, their saved diary, their logins and **every submission of theirs**
+are removed, and only these counts come back. It cannot be undone. The same
+`reference` can be registered again later, as a new Respondent. Diaries saved as
+files by `/submit` without a login (`data/<experimentID>/...`) are not linked to
+a Respondent and are not touched.
+
 ## Logging in with the code
 
 `POST /login` takes `{"code": "...", "experimentID": "mumtime"}`. A code registered for a
@@ -84,6 +149,7 @@ the command line) works for any study, with or without `experimentID`. An
 
 ## What is logged
 
-One `registration_log` row per study in each call that registered someone: the
-time, `register`, the `experimentID` and how many. Never a code, a key or a
+One `registration_log` row per study in each call that changed someone: the
+time, the operation (`register`, `reissue`, `revoke` or `erase`), the
+`experimentID` and how many. Never a code, a key or a
 reference.
