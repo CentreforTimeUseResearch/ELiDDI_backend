@@ -138,6 +138,45 @@ are removed, and only these counts come back. It cannot be undone. The same
 files by `/submit` without a login (`data/<experimentID>/...`) are not linked to
 a Respondent and are not touched.
 
+## Status
+
+`POST /registration/respondents/status`: how far each Respondent has got. Same
+body, key and per-item rules as the calls above. It changes nothing.
+
+```sh
+curl -X POST "$BACKEND/registration/respondents/status" \
+  -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"respondents": [{"reference": "p-0001", "experimentID": "mumtime"}]}'
+```
+
+```json
+{
+  "results": [
+    {
+      "reference": "p-0001",
+      "experimentID": "mumtime",
+      "status": "submitted",
+      "revoked": false,
+      "lastActiveAt": "2026-11-03T18:42:10Z",
+      "submittedDays": 2
+    }
+  ]
+}
+```
+
+- `status`: `registered` (nothing saved yet), `started` (a saved diary or an
+  in-progress submission exists) or `submitted` (at least one complete Diary was
+  submitted).
+- `submittedDays`: the number of distinct days with a complete Diary.
+- `lastActiveAt`: the latest save, submission or login (UTC), or `null`.
+- `revoked`: whether the Respondent has been revoked.
+
+What counts as "finished" depends on the study (how many days, which days), so
+the registration system decides it from these facts. The answer never contains
+answers, entry times, diary content, a code or a hash. An unknown reference is
+`"status": "unknown reference"`.
+
 ## Logging in with the code
 
 `POST /login` takes `{"code": "...", "experimentID": "mumtime"}`. A code registered for a
@@ -150,6 +189,6 @@ the command line) works for any study, with or without `experimentID`. An
 ## What is logged
 
 One `registration_log` row per study in each call that changed someone: the
-time, the operation (`register`, `reissue`, `revoke` or `erase`), the
+time, the operation (`register`, `reissue`, `revoke`, `erase` or `status`), the
 `experimentID` and how many. Never a code, a key or a
 reference.
