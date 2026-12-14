@@ -98,7 +98,7 @@ def test_a_code_works_at_login_and_is_stored_only_as_a_hash(client, app):
     assert row['code_hash'] == codes.hash_code(code, app.config['CODE_HASH_KEY'])
     assert row['experiment_id'] == 'mumtime' and row['reference'] == 'p-1'
     assert code not in str(tuple(row)) and codes.normalize_code(code) not in str(tuple(row))
-    assert client.post('/login', json={'code': code}).status_code == 200
+    assert client.post('/login', json={'code': code, 'experimentID': 'mumtime'}).status_code == 200
 
 
 def test_a_known_reference_is_reported_with_no_code_and_keeps_its_own_code(client, app):
@@ -106,7 +106,7 @@ def test_a_known_reference_is_reported_with_no_code_and_keeps_its_own_code(clien
     again = register(client, [item('a'), item('b')]).get_json()['results']
     assert again[0] == {'reference': 'a', 'experimentID': 'mumtime', 'status': 'already registered'}
     assert again[1]['status'] == 'registered'
-    assert client.post('/login', json={'code': first['code']}).status_code == 200
+    assert client.post('/login', json={'code': first['code'], 'experimentID': 'mumtime'}).status_code == 200
     assert rows(app, 'SELECT COUNT(*) AS n FROM respondents')[0]['n'] == 2
 
 

@@ -73,6 +73,15 @@ that is not JSON) answers `400` with `{"error": "..."}` naming the item, and
 
 The code can be typed with or without the hyphen, in any case.
 
+## Logging in with the code
+
+`POST /login` takes `{"code": "...", "experimentID": "mumtime"}`. A code registered for a
+study works only for that study: for another study, with no `experimentID`, or after
+it has been revoked, login answers `401 invalid code`, exactly as for a code that
+does not exist, and counts as a failed attempt. A Respondent with no study (made by
+the command line) works for any study, with or without `experimentID`. An
+`experimentID` that does not match the pattern is a `400`.
+
 ## What is logged
 
 One `registration_log` row per study in each call that registered someone: the

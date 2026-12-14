@@ -3,7 +3,7 @@ import hmac
 from flask import Blueprint, current_app, jsonify, request
 
 from . import auth, codes, db, respondents as respondent_store
-from .submissions import EXPERIMENT_ID
+from .patterns import EXPERIMENT_ID
 
 registration = Blueprint('registration', __name__, url_prefix='/registration')
 
