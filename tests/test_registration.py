@@ -303,3 +303,85 @@ def test_each_operation_is_logged_with_counts_and_no_references(client, app):
         ('reissue', 'mumtime', 1), ('revoke', 'mumtime', 1), ('erase', 'mumtime', 1),
     ]
     assert 'ref' not in str([tuple(r) for r in rows(app, 'SELECT * FROM registration_log')])
+
+
+# ---- status
+
+def status(client, items):
+    return call(client, 'status', items).get_json()['results']
+
+
+def test_status_needs_the_key_and_is_not_for_browsers(client):
+    assert call(client, 'status', [item()], key='wrong').status_code == 401
+    assert client.options(f'{URL}/status').status_code == 405
+
+
+def test_a_new_respondent_is_registered_with_no_activity(client):
+    register(client, [item()])
+    assert status(client, [item()]) == [
+        {'reference': 'p-1', 'experimentID': 'mumtime', 'status': 'registered',
+         'revoked': False, 'lastActiveAt': None, 'submittedDays': 0}
+    ]
+
+
+def test_a_saved_diary_means_started(client, app):
+    code = register(client, [item()]).get_json()['results'][0]['code']
+    token = login(client, code).get_json()['token']
+    client.put('/state', json={'baseRevision': 0, 'stateVersion': 1, 'state': {'a': 1}},
+               headers={'Authorization': f'Bearer {token}'})
+    result = status(client, [item()])[0]
+    assert result['status'] == 'started' and result['submittedDays'] == 0
+    assert result['lastActiveAt'] is not None
+
+
+def test_a_login_alone_is_activity_but_not_started(client):
+    code = register(client, [item()]).get_json()['results'][0]['code']
+    login(client, code)
+    result = status(client, [item()])[0]
+    assert result['status'] == 'registered' and result['lastActiveAt'] is not None
+
+
+def test_submitted_counts_distinct_days_with_a_complete_diary(client, app):
+    _, token = seed(client, app)  # two days, both complete
+    headers = {'Authorization': f'Bearer {token}'}
+    again = {'experimentID': 'mumtime', 'date': '2026-10-28', 'status': 100, 'timelines': []}
+    client.post('/submit', json=again, headers=headers)  # the same day twice
+    third = {'experimentID': 'mumtime', 'date': '2026-10-30', 'status': 0, 'timelines': []}
+    client.post('/submit', json=third, headers=headers)  # in progress only
+    result = status(client, [item()])[0]
+    assert result['status'] == 'submitted' and result['submittedDays'] == 2
+
+
+def test_an_in_progress_submission_alone_is_started(client, app):
+    code = register(client, [item()]).get_json()['results'][0]['code']
+    token = login(client, code).get_json()['token']
+    payload = {'experimentID': 'mumtime', 'date': '2026-10-28', 'status': 0, 'timelines': []}
+    client.post('/submit', json=payload, headers={'Authorization': f'Bearer {token}'})
+    assert status(client, [item()])[0]['status'] == 'started'
+
+
+def test_status_says_when_revoked_and_reports_unknown_references(client, app):
+    seed(client, app)
+    call(client, 'revoke', [item()])
+    results = status(client, [item(), item('nope')])
+    assert results[0]['revoked'] is True and results[0]['status'] == 'submitted'
+    assert results[1] == {'reference': 'nope', 'experimentID': 'mumtime', 'status': 'unknown reference'}
+
+
+def test_status_never_returns_answers_codes_or_hashes(client, app):
+    code, _ = seed(client, app)
+    text = call(client, 'status', [item()]).get_data(as_text=True)
+    stored = rows(app, 'SELECT code_hash FROM respondents')[0]['code_hash']
+    assert codes.normalize_code(code) not in text and stored not in text
+    assert set(status(client, [item()])[0]) == {
+        'reference', 'experimentID', 'status', 'revoked', 'lastActiveAt', 'submittedDays'
+    }
+
+
+def test_status_changes_nothing_and_is_logged_without_references(client, app):
+    seed(client, app)
+    before = rows(app, 'SELECT * FROM respondents')
+    status(client, [item(), item('nope')])
+    assert [tuple(r) for r in rows(app, 'SELECT * FROM respondents')] == [tuple(r) for r in before]
+    last = rows(app, 'SELECT operation, experiment_id, count FROM registration_log ORDER BY id DESC')[0]
+    assert tuple(last) == ('status', 'mumtime', 1)

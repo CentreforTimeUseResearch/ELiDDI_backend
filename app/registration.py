@@ -203,3 +203,41 @@ def erase():
         return {'status': 'erased', 'deleted': deleted}, True
 
     return run('erase', apply)
+
+
+# How far a Respondent has got, and nothing about what they answered:
+#   registered  nothing saved yet
+#   started     a saved diary exists
+#   submitted   at least one complete Diary (status 100) was submitted
+# submittedDays counts the distinct days with a complete Diary. What "done"
+# means depends on the study, so the registration system decides that from
+# these facts. lastActiveAt is the latest save, submission or login, or null.
+@route('/respondents/status')
+def status():
+    def apply(conn, item):
+        found = find(conn, item)
+        if not found:
+            return UNKNOWN, False
+        rid = found['id']
+        saved = conn.execute('SELECT updated_at FROM diary_states WHERE respondent_id = ?', (rid,)).fetchone()
+        days, last_submission = conn.execute(
+            'SELECT COUNT(DISTINCT CASE WHEN status = 100 THEN date END), MAX(submitted_at)'
+            ' FROM submissions WHERE respondent_id = ?',
+            (rid,),
+        ).fetchone()
+        last_login = conn.execute('SELECT MAX(created_at) FROM tokens WHERE respondent_id = ?', (rid,)).fetchone()[0]
+        moments = [m for m in (saved and saved['updated_at'], last_submission, last_login) if m]
+        if days:
+            state = 'submitted'
+        elif saved or last_submission:
+            state = 'started'
+        else:
+            state = 'registered'
+        return {
+            'status': state,
+            'revoked': found['revoked_at'] is not None,
+            'lastActiveAt': max(moments) if moments else None,
+            'submittedDays': days,
+        }, True
+
+    return run('status', apply)
