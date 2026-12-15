@@ -132,18 +132,22 @@ def route(path):
 
 
 # Registers a list of Respondents: either the new code (shown only now) or
-# "already registered" for a reference that this study already has.
+# "already registered" for a reference that this study already has. Each known
+# Respondent comes back with its respondentId, the opaque id that login returns
+# and the export shows, so the registration system can join them to its records.
 @route('/respondents')
 def register():
     def apply(conn, item):
-        if find(conn, item):
-            return {'status': 'already registered'}, False
+        found = find(conn, item)
+        if found:
+            return {'status': 'already registered', 'respondentId': found['id']}, False
         code, code_hash = new_code(conn)
+        respondent_id = respondent_store.new_id()
         conn.execute(
             'INSERT INTO respondents (id, code_hash, experiment_id, reference) VALUES (?, ?, ?, ?)',
-            (respondent_store.new_id(), code_hash, item['experimentID'], item['reference']),
+            (respondent_id, code_hash, item['experimentID'], item['reference']),
         )
-        return {'status': 'registered', 'code': codes.format_code(code)}, True
+        return {'status': 'registered', 'respondentId': respondent_id, 'code': codes.format_code(code)}, True
 
     return run('register', apply)
 
@@ -158,10 +162,10 @@ def reissue():
         if not found:
             return UNKNOWN, False
         if found['revoked_at'] is not None:
-            return {'status': 'revoked'}, False
+            return {'status': 'revoked', 'respondentId': found['id']}, False
         code, code_hash = new_code(conn)
         conn.execute('UPDATE respondents SET code_hash = ? WHERE id = ?', (code_hash, found['id']))
-        return {'status': 'reissued', 'code': codes.format_code(code)}, True
+        return {'status': 'reissued', 'respondentId': found['id'], 'code': codes.format_code(code)}, True
 
     return run('reissue', apply)
 
@@ -235,6 +239,7 @@ def status():
             state = 'registered'
         return {
             'status': state,
+            'respondentId': rid,
             'revoked': found['revoked_at'] is not None,
             'lastActiveAt': max(moments) if moments else None,
             'submittedDays': days,

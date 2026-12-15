@@ -104,7 +104,8 @@ def test_a_code_works_at_login_and_is_stored_only_as_a_hash(client, app):
 def test_a_known_reference_is_reported_with_no_code_and_keeps_its_own_code(client, app):
     first = register(client, [item('a')]).get_json()['results'][0]
     again = register(client, [item('a'), item('b')]).get_json()['results']
-    assert again[0] == {'reference': 'a', 'experimentID': 'mumtime', 'status': 'already registered'}
+    assert again[0] == {'reference': 'a', 'experimentID': 'mumtime', 'status': 'already registered',
+                        'respondentId': first['respondentId']}
     assert again[1]['status'] == 'registered'
     assert client.post('/login', json={'code': first['code'], 'experimentID': 'mumtime'}).status_code == 200
     assert rows(app, 'SELECT COUNT(*) AS n FROM respondents')[0]['n'] == 2
@@ -241,7 +242,8 @@ def test_a_revoked_respondent_gets_no_new_code(client, app):
     seed(client, app)
     call(client, 'revoke', [item()])
     assert call(client, 'reissue', [item()]).get_json()['results'][0] == {
-        'reference': 'p-1', 'experimentID': 'mumtime', 'status': 'revoked'
+        'reference': 'p-1', 'experimentID': 'mumtime', 'status': 'revoked',
+        'respondentId': rows(app, 'SELECT id FROM respondents')[0]['id'],
     }
 
 
@@ -316,10 +318,11 @@ def test_status_needs_the_key_and_is_not_for_browsers(client):
     assert client.options(f'{URL}/status').status_code == 405
 
 
-def test_a_new_respondent_is_registered_with_no_activity(client):
+def test_a_new_respondent_is_registered_with_no_activity(client, app):
     register(client, [item()])
     assert status(client, [item()]) == [
         {'reference': 'p-1', 'experimentID': 'mumtime', 'status': 'registered',
+         'respondentId': rows(app, 'SELECT id FROM respondents')[0]['id'],
          'revoked': False, 'lastActiveAt': None, 'submittedDays': 0}
     ]
 
@@ -374,7 +377,7 @@ def test_status_never_returns_answers_codes_or_hashes(client, app):
     stored = rows(app, 'SELECT code_hash FROM respondents')[0]['code_hash']
     assert codes.normalize_code(code) not in text and stored not in text
     assert set(status(client, [item()])[0]) == {
-        'reference', 'experimentID', 'status', 'revoked', 'lastActiveAt', 'submittedDays'
+        'reference', 'experimentID', 'status', 'respondentId', 'revoked', 'lastActiveAt', 'submittedDays'
     }
 
 
@@ -385,3 +388,39 @@ def test_status_changes_nothing_and_is_logged_without_references(client, app):
     assert [tuple(r) for r in rows(app, 'SELECT * FROM respondents')] == [tuple(r) for r in before]
     last = rows(app, 'SELECT operation, experiment_id, count FROM registration_log ORDER BY id DESC')[0]
     assert tuple(last) == ('status', 'mumtime', 1)
+
+
+# ---- respondentId in the results
+
+def test_register_returns_the_id_that_login_and_the_export_use(client, app):
+    from app.export import build_export
+
+    result = register(client, [item()]).get_json()['results'][0]
+    assert result['respondentId'] == rows(app, 'SELECT id FROM respondents')[0]['id']
+    token = login(client, result['code']).get_json()
+    assert token['respondentId'] == result['respondentId']
+    payload = {'experimentID': 'mumtime', 'date': '2026-10-28', 'status': 100, 'timelines': []}
+    client.post('/submit', json=payload, headers={'Authorization': f"Bearer {token['token']}"})
+    exported = build_export(db.connect(app.config['DATABASE']))['submissions']
+    assert [s['respondentId'] for s in exported] == [result['respondentId']]
+
+
+def test_a_repeated_call_recovers_the_id_without_a_code(client):
+    first = register(client, [item()]).get_json()['results'][0]
+    again = register(client, [item()]).get_json()['results'][0]
+    assert again == {'reference': 'p-1', 'experimentID': 'mumtime', 'status': 'already registered',
+                     'respondentId': first['respondentId']}
+
+
+def test_reissue_and_status_return_the_same_id(client):
+    first = register(client, [item()]).get_json()['results'][0]
+    assert call(client, 'reissue', [item()]).get_json()['results'][0]['respondentId'] == first['respondentId']
+    assert status(client, [item()])[0]['respondentId'] == first['respondentId']
+
+
+def test_unknown_revoke_and_erase_results_carry_no_id(client, app):
+    seed(client, app, 'a')
+    assert 'respondentId' not in call(client, 'revoke', [item('nope')]).get_json()['results'][0]
+    assert 'respondentId' not in status(client, [item('nope')])[0]
+    assert 'respondentId' not in call(client, 'revoke', [item('a')]).get_json()['results'][0]
+    assert 'respondentId' not in call(client, 'erase', [item('a')]).get_json()['results'][0]
