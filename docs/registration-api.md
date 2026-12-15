@@ -54,14 +54,19 @@ Answer `200`, one result per item, in the order sent:
 ```json
 {
   "results": [
-    { "reference": "p-0001", "experimentID": "mumtime", "status": "registered", "code": "K7QM-2XPD" },
-    { "reference": "p-0002", "experimentID": "mumtime", "status": "already registered" }
+    { "reference": "p-0001", "experimentID": "mumtime", "status": "registered", "respondentId": "3f1c9a52-8d4e-4b7a-9c61-0e2b7d5a1f48", "code": "K7QM-2XPD" },
+    { "reference": "p-0002", "experimentID": "mumtime", "status": "already registered", "respondentId": "a7b2e4c0-61d3-4f98-b5e7-2c9d0f3a8e16" }
   ]
 }
 ```
 
 - `registered`: a new Respondent. `code` is shown **only in this answer**. Store
   or send it now; it cannot be read back, only replaced.
+- `respondentId` comes with every register, reissue and status result for a known
+  reference (revoke and erase do not return it). It is the
+  backend's own random, opaque id for the Respondent: the same `respondentId`
+  that login returns and that the data export shows, so exported diaries can be
+  joined to your records. It holds nothing about the person.
 - `already registered`: that study already has this `reference`. No code is
   returned and nothing changes, so a call that failed half way can be repeated
   safely, but a code lost this way can only be replaced by a reissue.
@@ -91,7 +96,7 @@ curl -X POST "$BACKEND/registration/respondents/reissue"   -H "Authorization: Be
 ```
 
 ```json
-{ "results": [{ "reference": "p-0001", "experimentID": "mumtime", "status": "reissued", "code": "M4RT-9WHB" }] }
+{ "results": [{ "reference": "p-0001", "experimentID": "mumtime", "status": "reissued", "respondentId": "3f1c9a52-8d4e-4b7a-9c61-0e2b7d5a1f48", "code": "M4RT-9WHB" }] }
 ```
 
 The old code stops working at once. The saved diary and submissions stay, and a
@@ -157,6 +162,7 @@ curl -X POST "$BACKEND/registration/respondents/status" \
       "reference": "p-0001",
       "experimentID": "mumtime",
       "status": "submitted",
+      "respondentId": "3f1c9a52-8d4e-4b7a-9c61-0e2b7d5a1f48",
       "revoked": false,
       "lastActiveAt": "2026-11-03T18:42:10Z",
       "submittedDays": 2
@@ -170,6 +176,7 @@ curl -X POST "$BACKEND/registration/respondents/status" \
   submitted).
 - `submittedDays`: the number of distinct days with a complete Diary.
 - `lastActiveAt`: the latest save, submission or login (UTC), or `null`.
+- `respondentId`: as for register.
 - `revoked`: whether the Respondent has been revoked.
 
 What counts as "finished" depends on the study (how many days, which days), so
