@@ -126,7 +126,7 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST https://diary.example.org/submi
 
 ## 7. Issue login codes
 
-A Respondent logs in with a code. How real codes will reach Respondents (probably by email) is not decided yet, so there is no automatic issuing. Until it is, make codes with the admin command, which prints them **once**; only a hash is stored, so a lost list cannot be recovered (make new Respondents instead):
+A Respondent logs in with a code. There are two ways to get codes. If a separate registration system signs participants up and contacts them, let it make the codes through the API: see [The registration key](#the-registration-key) below. Otherwise make codes with the admin command, which prints them **once**; only a hash is stored, so a lost list cannot be recovered (make new Respondents instead):
 
 ```bash
 sudo -u eliddi /opt/eliddi-backend/deploy/eliddi-admin create-respondents 50 > codes.txt
@@ -135,6 +135,32 @@ sudo -u eliddi /opt/eliddi-backend/deploy/eliddi-admin create-respondents 50 > c
 Pass the codes on by whatever means your study uses, then delete `codes.txt` (`shred -u codes.txt`). Run the command again for more; each run adds new Respondents.
 
 Then try the whole thing with a real code: open the study page, log in, enter an Entry, reload and check it is still there.
+
+### The registration key
+
+A registration system (the one that signs participants up and emails them their code) asks this backend to make codes through `/registration/...`, and sends this key with every call. The calls are in [registration-api.md](registration-api.md). Without the key set, those routes answer `404`. Whoever holds it can create, replace, block and **erase** Respondents, so treat it like the export password.
+
+1. Make a key and put it in `/etc/eliddi-backend.env`, on one line with no quotes, no spaces around `=` and no comment after the value:
+
+   ```bash
+   python3 -c "import secrets; print(secrets.token_urlsafe(32))"
+   sudo nano /etc/eliddi-backend.env        # ELIDDI_REGISTRATION_KEY=<the string>
+   sudo systemctl restart eliddi-backend
+   ```
+
+2. Check it. A good key gives `200` and a code; a wrong one `401`; `404` means the setting did not load:
+
+   ```bash
+   curl -i -X POST "https://<your server>/registration/respondents"      -H "Authorization: Bearer <the key>" -H "Content-Type: application/json"      -d '{"respondents": [{"reference": "test-0001", "experimentID": "<your study>"}]}'
+   ```
+
+   This made a real Respondent, so remove it: the same call to `.../registration/respondents/erase` with the same body.
+
+3. Give the key to the registration system's developer through a private channel (a password manager share or an encrypted message), never by plain email or in an issue. It belongs only on their server, in a secret store or environment variable, never in a web page. Their calls must use HTTPS.
+
+4. To change the key, put a new value in the file and restart; the old one stops working at once, so hand over the new one first. To switch the API off, delete the line and restart.
+
+Safeguards: only over HTTPS; compared in constant time; a wrong key shares the per-address limit of login codes and then gets `429`; the routes send no CORS headers and refuse a browser's preflight, so a web page cannot call them; the service logs a warning at start-up if the key is shorter than 16 characters. `registration_log` records each call's operation, study and count, never a code, key or reference.
 
 ## 8. Day to day
 
@@ -241,6 +267,7 @@ Before the first real Respondent logs in, check each of these:
 - [ ] `ELIDDI_PROXY_HOPS=1` and nginx **sets** `X-Forwarded-For` as in `deploy/nginx-eliddi.conf`.
 - [ ] Served over HTTPS only; port 8000 is not reachable from outside (`ss -ltn` shows it on `127.0.0.1`).
 - [ ] The code hash key is in your records, and `/var/backups/eliddi` is copied off the server.
+- [ ] `ELIDDI_REGISTRATION_KEY` is unset unless a registration system uses it, and is 16+ random characters when it is set. Only its developer has it.
 - [ ] `ELIDDI_EXPORT_PASSWORD` is unset unless a researcher is using the export right now, and is 16+ random characters when it is set.
 - [ ] `journalctl -u eliddi-backend` shows no "Unsafe for production" lines.
 - [ ] The three `curl` checks in section 6 give the answers shown.
@@ -248,7 +275,7 @@ Before the first real Respondent logs in, check each of these:
 
 ## What is not decided or built yet
 
-- **How real login codes are issued.** `create-respondents` is the stopgap. Lost-code handling (a Respondent who loses their code) is part of the same open question ([ELiDDI_backend#2](https://github.com/CentreforTimeUseResearch/ELiDDI_backend/issues/2)).
+- **How real login codes are issued.** A study with a registration system uses the registration API ([ELiDDI ADR 0011](https://github.com/CentreforTimeUseResearch/ELiDDI/blob/main/docs/adr/0011-registration-hands-login-codes-to-the-backend.md)), including a new code for a lost one. `create-respondents` is the stopgap for any other study, and it has no lost-code handling ([ELiDDI_backend#2](https://github.com/CentreforTimeUseResearch/ELiDDI_backend/issues/2)).
 - **A real admin system for researchers** (per-person logins, an audit trail, paging, a view as well as a download). The export above is a command plus a temporary shared-password route ([ELiDDI_backend#9](https://github.com/CentreforTimeUseResearch/ELiDDI_backend/issues/9)); whether an admin view is wanted is still to be confirmed with Lausanne.
 - **Data retention and deletion** are your centre's and the study's decisions. The data is in one SQLite file, so a Respondent's rows can be found by their id.
 - **Login lifetime** is the 12-hour proposal in [ELiDDI's ADR 0007](https://github.com/CentreforTimeUseResearch/ELiDDI/blob/main/docs/adr/0007-server-sync-model.md); confirm it for the study.
