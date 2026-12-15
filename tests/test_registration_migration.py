@@ -38,7 +38,7 @@ def test_a_database_with_data_keeps_all_of_it(conn, tmp_path):
         "INSERT INTO submissions (respondent_id, experiment_id, date, status, payload) VALUES ('r1', 'e', '2026-01-01', 100, '{}')"
     )
 
-    assert db.migrate(conn) == [4]
+    assert db.migrate(conn)[0] == 4  # applied first; later migrations follow
 
     assert conn.execute('SELECT COUNT(*) FROM respondents').fetchone()[0] == 1
     assert conn.execute('SELECT COUNT(*) FROM tokens').fetchone()[0] == 1

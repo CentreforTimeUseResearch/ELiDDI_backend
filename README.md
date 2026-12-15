@@ -48,13 +48,14 @@ SQLite, through Python's built-in `sqlite3` module (no extra dependency). The fi
 
 Tables (see `app/migrations/0001_initial.sql` for the columns and the reasoning):
 
-| Table               | Holds                                                                                                                                                                                              |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `respondents`       | a random opaque id and the hash of the Respondent's login code; for a registered Respondent also the study, an opaque reference and when the code was revoked (all empty for ones made by the CLI) |
-| `diary_states`      | a Respondent's in-progress state, with a revision number                                                                                                                                           |
-| `submissions`       | each Diary sent through `POST /submit`, as received                                                                                                                                                |
-| `registration_log`  | one row per registration call: when, which operation, which study, how many (never a code, key or reference)                                                                                       |
-| `schema_migrations` | which migrations have been applied                                                                                                                                                                 |
+| Table               | Holds                                                                                                                                                                                                      |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `respondents`       | a random opaque id and the hash of the Respondent's login code; for a registered Respondent also the study, an opaque reference and when the code was revoked (all empty for ones made by the CLI)         |
+| `diary_states`      | a Respondent's in-progress state, with a revision number                                                                                                                                                   |
+| `submissions`       | each Diary sent through `POST /submit`, as received                                                                                                                                                        |
+| `registration_log`  | one row per registration call: when, which operation, which study, how many (never a code, key or reference)                                                                                               |
+| `questionnaires`    | one row per Respondent and study for the questionnaire: its state, the section reached and the answers exactly as the questionnaire sent them (the server does not read them); removed with the Respondent |
+| `schema_migrations` | which migrations have been applied                                                                                                                                                                         |
 
 ### Migrations
 
