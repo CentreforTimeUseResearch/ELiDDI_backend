@@ -167,6 +167,24 @@ PUT /state   <- { baseRevision, stateVersion, state }
 
 `stateVersion` is stored with the snapshot and handed back unchanged; the browser uses it to tell whether it understands what it was given.
 
+## The questionnaire
+
+The mumtime questionnaire is a separate app (ELiDDI `docs/adr/0012`). It saves its answers here, and the diary reads whether a Respondent has finished. All calls need the login token and act on the Respondent's own record. A Respondent registered for a study may use only that study (otherwise `401`, the same as a missing token); one with none may use any.
+
+```
+GET  /questionnaire/<experimentID>
+     -> 200 { experimentID, state, section, answers }     state "not started", section 0 if nothing saved
+PUT  /questionnaire/<experimentID>   <- { section, answers, state? }
+     -> 200 { state }                                      a draft; replaces what was saved. state is
+                                                           "in progress" (default) or "ineligible"
+POST /questionnaire/<experimentID>/submit   <- { answers? }
+     -> 200 { state: "submitted" }                         repeating it changes nothing
+GET  /progress?experimentID=<id>
+     -> 200 { questionnaire: "not started" | "in progress" | "submitted" | "ineligible" }
+```
+
+`answers` is any JSON object and is stored exactly as sent; the server does not know the questions and checks none of them. `submit` may carry the final `answers`, so the last section is never lost between a save and the submit. After `submitted`, a save is `409`; an `ineligible` Respondent cannot submit (`409`) but may save again. Other errors: `400` body is not a JSON object, `422` bad `section`, `answers` or `state`, `413` over `ELIDDI_QUESTIONNAIRE_MAX_BYTES` (default 200,000). The questionnaire's origin goes in `ELIDDI_CORS_ORIGINS`.
+
 ## Tests
 
 ```bash
