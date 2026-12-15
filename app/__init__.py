@@ -11,6 +11,7 @@ from .cors import add_cors, parse_origins
 from .export import export as export_blueprint
 from .export import export_submissions_command
 from .nojs.pages import diary as diary_blueprint
+from .questionnaire import questionnaire as questionnaire_blueprint
 from .registration import registration as registration_blueprint
 from .state import state as state_blueprint
 from .submissions import submissions
@@ -51,6 +52,8 @@ def create_app(data_dir=None, database=None, dummy_respondents=None, cors_origin
     app.config['CODE_HASH_KEY'] = codes.load_hash_key(app.config['DATABASE'].parent, os.environ)
 
     app.config['STATE_MAX_BYTES'] = env_int('ELIDDI_STATE_MAX_BYTES', 1_000_000)
+    # the most a questionnaire save or submit may send (see questionnaire.py)
+    app.config['QUESTIONNAIRE_MAX_BYTES'] = env_int('ELIDDI_QUESTIONNAIRE_MAX_BYTES', 200_000)
     # the no-JS diary fetches a study's config from its site (see study.py)
     app.config['STUDY_TIMEOUT'] = env_int('ELIDDI_STUDY_TIMEOUT', 5)  # seconds
     app.config['STUDY_CACHE_SECONDS'] = env_int('ELIDDI_STUDY_CACHE_SECONDS', 300)
@@ -92,6 +95,7 @@ def create_app(data_dir=None, database=None, dummy_respondents=None, cors_origin
     app.register_blueprint(submissions)
     app.register_blueprint(auth_blueprint)
     app.register_blueprint(state_blueprint)
+    app.register_blueprint(questionnaire_blueprint)
     app.register_blueprint(export_blueprint)
     app.register_blueprint(registration_blueprint)
     app.register_blueprint(diary_blueprint)
