@@ -188,8 +188,8 @@ def revoke():
     return run('revoke', apply)
 
 
-# Removes the Respondent, their saved diary, logins and every submission, and
-# says how many of each. Submissions do not cascade from the Respondent, so they
+# Removes the Respondent, their saved diary, questionnaire, logins and every
+# submission, and says how many of each. Submissions do not cascade from the Respondent, so they
 # go first, explicitly.
 @route('/respondents/erase')
 def erase():
@@ -202,8 +202,12 @@ def erase():
             'submissions': conn.execute('DELETE FROM submissions WHERE respondent_id = ?', (rid,)).rowcount,
             'states': conn.execute('SELECT COUNT(*) FROM diary_states WHERE respondent_id = ?', (rid,)).fetchone()[0],
             'tokens': conn.execute('SELECT COUNT(*) FROM tokens WHERE respondent_id = ?', (rid,)).fetchone()[0],
+            'questionnaires': conn.execute(
+                'SELECT COUNT(*) FROM questionnaires WHERE respondent_id = ?', (rid,)
+            ).fetchone()[0],
         }
-        conn.execute('DELETE FROM respondents WHERE id = ?', (rid,))  # cascades to the state and tokens
+        # cascades to the state, questionnaire and tokens
+        conn.execute('DELETE FROM respondents WHERE id = ?', (rid,))
         return {'status': 'erased', 'deleted': deleted}, True
 
     return run('erase', apply)
@@ -213,6 +217,8 @@ def erase():
 #   registered  nothing saved yet
 #   started     a saved diary exists
 #   submitted   at least one complete Diary (status 100) was submitted
+# questionnaire is the state of the Respondent's questionnaire for this study
+# (not started, in progress, submitted or ineligible), never an answer.
 # submittedDays counts the distinct days with a complete Diary. What "done"
 # means depends on the study, so the registration system decides that from
 # these facts. lastActiveAt is the latest save, submission or login, or null.
@@ -229,6 +235,10 @@ def status():
             ' FROM submissions WHERE respondent_id = ?',
             (rid,),
         ).fetchone()
+        record = conn.execute(
+            'SELECT state FROM questionnaires WHERE respondent_id = ? AND experiment_id = ?',
+            (rid, item['experimentID']),
+        ).fetchone()
         last_login = conn.execute('SELECT MAX(created_at) FROM tokens WHERE respondent_id = ?', (rid,)).fetchone()[0]
         moments = [m for m in (saved and saved['updated_at'], last_submission, last_login) if m]
         if days:
@@ -243,6 +253,7 @@ def status():
             'revoked': found['revoked_at'] is not None,
             'lastActiveAt': max(moments) if moments else None,
             'submittedDays': days,
+            'questionnaire': record['state'] if record else 'not started',
         }, True
 
     return run('status', apply)

@@ -271,7 +271,7 @@ def test_erase_removes_the_respondent_and_everything_of_theirs_and_nobody_elses(
     result = call(client, 'erase', [item('gone')]).get_json()['results'][0]
     assert result == {
         'reference': 'gone', 'experimentID': 'mumtime', 'status': 'erased',
-        'deleted': {'submissions': 2, 'states': 1, 'tokens': 1},
+        'deleted': {'submissions': 2, 'states': 1, 'tokens': 1, 'questionnaires': 0},
     }
     assert [r['reference'] for r in rows(app, 'SELECT reference FROM respondents')] == ['stays']
     assert rows(app, 'SELECT COUNT(*) AS n FROM submissions')[0]['n'] == 2
@@ -323,7 +323,7 @@ def test_a_new_respondent_is_registered_with_no_activity(client, app):
     assert status(client, [item()]) == [
         {'reference': 'p-1', 'experimentID': 'mumtime', 'status': 'registered',
          'respondentId': rows(app, 'SELECT id FROM respondents')[0]['id'],
-         'revoked': False, 'lastActiveAt': None, 'submittedDays': 0}
+         'revoked': False, 'lastActiveAt': None, 'submittedDays': 0, 'questionnaire': 'not started'}
     ]
 
 
@@ -363,6 +363,51 @@ def test_an_in_progress_submission_alone_is_started(client, app):
     assert status(client, [item()])[0]['status'] == 'started'
 
 
+def put_questionnaire(app, rid, experiment, state, answers='{"secret": "answer"}'):
+    conn = db.connect(app.config['DATABASE'])
+    conn.execute(
+        'INSERT INTO questionnaires (respondent_id, experiment_id, state, answers) VALUES (?, ?, ?, ?)',
+        (rid, experiment, state, answers),
+    )
+    conn.commit()
+    conn.close()
+
+
+@pytest.mark.parametrize('state', ['in progress', 'submitted', 'ineligible'])
+def test_status_reports_the_questionnaire_state_and_never_an_answer(client, app, state):
+    register(client, [item()])
+    put_questionnaire(app, rows(app, 'SELECT id FROM respondents')[0]['id'], 'mumtime', state)
+    text = call(client, 'status', [item()]).get_data(as_text=True)
+    assert status(client, [item()])[0]['questionnaire'] == state
+    assert 'secret' not in text and 'answer' not in text
+
+
+def test_status_questionnaire_is_for_this_study_only(client, app):
+    register(client, [item()])
+    put_questionnaire(app, rows(app, 'SELECT id FROM respondents')[0]['id'], 'other', 'submitted')
+    assert status(client, [item()])[0]['questionnaire'] == 'not started'
+
+
+def test_revoke_keeps_the_questionnaire_record(client, app):
+    register(client, [item()])
+    put_questionnaire(app, rows(app, 'SELECT id FROM respondents')[0]['id'], 'mumtime', 'in progress')
+    call(client, 'revoke', [item()])
+    assert rows(app, 'SELECT COUNT(*) AS n FROM questionnaires')[0]['n'] == 1
+    assert status(client, [item()])[0]['questionnaire'] == 'in progress'
+
+
+def test_erase_removes_and_counts_the_questionnaire_and_nobody_elses(client, app):
+    seed(client, app, 'gone')
+    seed(client, app, 'stays')
+    ids = {r['reference']: r['id'] for r in rows(app, 'SELECT reference, id FROM respondents')}
+    put_questionnaire(app, ids['gone'], 'mumtime', 'submitted')
+    put_questionnaire(app, ids['stays'], 'mumtime', 'in progress')
+    result = call(client, 'erase', [item('gone')]).get_json()['results'][0]
+    assert result['deleted']['questionnaires'] == 1
+    left = rows(app, 'SELECT respondent_id, state FROM questionnaires')
+    assert [(r['respondent_id'], r['state']) for r in left] == [(ids['stays'], 'in progress')]
+
+
 def test_status_says_when_revoked_and_reports_unknown_references(client, app):
     seed(client, app)
     call(client, 'revoke', [item()])
@@ -377,7 +422,8 @@ def test_status_never_returns_answers_codes_or_hashes(client, app):
     stored = rows(app, 'SELECT code_hash FROM respondents')[0]['code_hash']
     assert codes.normalize_code(code) not in text and stored not in text
     assert set(status(client, [item()])[0]) == {
-        'reference', 'experimentID', 'status', 'respondentId', 'revoked', 'lastActiveAt', 'submittedDays'
+        'reference', 'experimentID', 'status', 'respondentId', 'revoked', 'lastActiveAt', 'submittedDays',
+        'questionnaire',
     }
 
 

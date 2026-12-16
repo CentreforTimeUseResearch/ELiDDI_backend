@@ -131,14 +131,14 @@ curl -X POST "$BACKEND/registration/respondents/erase"   -H "Authorization: Bear
       "reference": "p-0001",
       "experimentID": "mumtime",
       "status": "erased",
-      "deleted": { "submissions": 2, "states": 1, "tokens": 1 }
+      "deleted": { "submissions": 2, "states": 1, "tokens": 1, "questionnaires": 1 }
     }
   ]
 }
 ```
 
-The Respondent, their saved diary, their logins and **every submission of theirs**
-are removed, and only these counts come back. It cannot be undone. The same
+The Respondent, their saved diary, their questionnaire, their logins and **every
+submission of theirs** are removed, and only these counts come back. It cannot be undone. The same
 `reference` can be registered again later, as a new Respondent. Diaries saved as
 files by `/submit` without a login (`data/<experimentID>/...`) are not linked to
 a Respondent and are not touched.
@@ -165,7 +165,8 @@ curl -X POST "$BACKEND/registration/respondents/status" \
       "respondentId": "3f1c9a52-8d4e-4b7a-9c61-0e2b7d5a1f48",
       "revoked": false,
       "lastActiveAt": "2026-11-03T18:42:10Z",
-      "submittedDays": 2
+      "submittedDays": 2,
+      "questionnaire": "submitted"
     }
   ]
 }
@@ -175,6 +176,9 @@ curl -X POST "$BACKEND/registration/respondents/status" \
   in-progress submission exists) or `submitted` (at least one complete Diary was
   submitted).
 - `submittedDays`: the number of distinct days with a complete Diary.
+- `questionnaire`: where the Respondent is with the study's questionnaire: `not started`
+  (also when there is no record), `in progress`, `submitted` or `ineligible`. It
+  is the state only, never an answer. Revoking keeps the record; erase removes it.
 - `lastActiveAt`: the latest save, submission or login (UTC), or `null`.
 - `respondentId`: as for register.
 - `revoked`: whether the Respondent has been revoked.
