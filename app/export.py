@@ -50,6 +50,7 @@ def build_export(conn, experiment_id=None):
         'exportedAt': auth.to_text(auth.utcnow()),
         'experimentID': experiment_id,
         'count': len(rows),
+        'questionnaires': questionnaires(conn, experiment_id),
         'submissions': [
             {
                 'id': row['id'],
@@ -64,6 +65,30 @@ def build_export(conn, experiment_id=None):
             for row in rows
         ],
     }
+
+
+# Every questionnaire record (ELiDDI docs/adr/0012, Decision 8), whatever its
+# state: drafts ('in progress') and 'ineligible' records are included, with
+# their state, so a researcher sees how far each Respondent got. `answers` is
+# the JSON the questionnaire sent, exactly as received. `respondentId` is the
+# same opaque id as on the Diary rows and in the registration results.
+def questionnaires(conn, experiment_id=None):
+    query = 'SELECT respondent_id, experiment_id, state, submitted_at, answers FROM questionnaires'
+    params = ()
+    if experiment_id is not None:
+        query += ' WHERE experiment_id = ?'
+        params = (experiment_id,)
+    rows = conn.execute(query + ' ORDER BY experiment_id, respondent_id', params).fetchall()
+    return [
+        {
+            'respondentId': row['respondent_id'],
+            'experimentID': row['experiment_id'],
+            'state': row['state'],
+            'submittedAt': row['submitted_at'],
+            'answers': json.loads(row['answers']),
+        }
+        for row in rows
+    ]
 
 
 def to_json(data):
