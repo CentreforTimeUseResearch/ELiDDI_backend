@@ -229,6 +229,75 @@ def test_non_ascii_text_is_kept_as_written(app, client):
     assert 'Schlafen / Dormir / Café' in response.get_data(as_text=True)
 
 
+# ---- the questionnaires list (ADR 0012)
+
+
+def add_questionnaire(app, respondent_id, experiment, state, answers, submitted_at=None):
+    conn = db.connect(app.config['DATABASE'])
+    conn.execute(
+        'INSERT INTO questionnaires (respondent_id, experiment_id, state, answers, submitted_at)'
+        ' VALUES (?, ?, ?, ?, ?)',
+        (respondent_id, experiment, state, json.dumps(answers, ensure_ascii=False), submitted_at),
+    )
+    conn.commit()
+    conn.close()
+
+
+def test_questionnaires_are_listed_with_state_answers_and_the_diary_respondent_id(app, client):
+    answers = {'section1': {'age': '34', 'city': 'Zürich'}}
+    add_questionnaire(app, app.first, 'stratus', 'submitted', answers, '2026-10-27T09:00:00Z')
+
+    data = download(client).get_json()
+
+    assert data['questionnaires'] == [
+        {
+            'respondentId': app.first,
+            'experimentID': 'stratus',
+            'state': 'submitted',
+            'submittedAt': '2026-10-27T09:00:00Z',
+            'answers': answers,
+        }
+    ]
+    # the same id as on that Respondent's Diary rows
+    assert data['questionnaires'][0]['respondentId'] == data['submissions'][0]['respondentId']
+
+
+def test_drafts_and_ineligible_records_are_included_with_their_state(app, client):
+    add_questionnaire(app, app.first, 'stratus', 'in progress', {'a': 1})
+    add_questionnaire(app, app.second, 'stratus', 'ineligible', {'b': 2})
+
+    states = {q['respondentId']: q['state'] for q in download(client).get_json()['questionnaires']}
+
+    assert states == {app.first: 'in progress', app.second: 'ineligible'}
+    assert all(q['submittedAt'] is None for q in download(client).get_json()['questionnaires'])
+
+
+def test_questionnaires_follow_the_experiment_filter(app, client):
+    add_questionnaire(app, app.first, 'stratus', 'submitted', {})
+    add_questionnaire(app, app.second, 'other', 'submitted', {})
+
+    only = download(client, experimentID='other').get_json()['questionnaires']
+
+    assert [(q['respondentId'], q['experimentID']) for q in only] == [(app.second, 'other')]
+    assert download(client, experimentID='nope').get_json()['questionnaires'] == []
+
+
+def test_the_list_is_empty_without_questionnaires_and_other_fields_are_unchanged(client):
+    data = download(client).get_json()
+
+    assert data['questionnaires'] == []
+    assert data['count'] == 4 and len(data['submissions']) == 4
+    assert set(data) == {'exportedAt', 'experimentID', 'count', 'questionnaires', 'submissions'}
+
+
+def test_the_command_prints_the_questionnaires_too(app):
+    add_questionnaire(app, app.first, 'stratus', 'submitted', {'x': 'é'})
+
+    result = run(app)
+
+    assert json.loads(result.output)['questionnaires'][0]['answers'] == {'x': 'é'}
+
+
 # ---- the command
 
 def run(app, *args):
