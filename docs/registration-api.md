@@ -184,7 +184,12 @@ curl -X POST "$BACKEND/registration/respondents/status" \
 - `revoked`: whether the Respondent has been revoked.
 
 What counts as "finished" depends on the study (how many days, which days), so
-the registration system decides it from these facts. The answer never contains
+the registration system decides it from these facts. `status: submitted` means at
+least one complete Diary, not all of them: a study that collects more than one day
+sets `general.diary_days` in its `config.json` (the ELiDDI diary, default 2), and the
+registration system compares `submittedDays` with that number. This service does not
+read the study's config here, because the status call carries only the
+`experimentID`, and knows nothing about the number of days. The answer never contains
 answers, entry times, diary content, a code or a hash. An unknown reference is
 `"status": "unknown reference"`.
 
