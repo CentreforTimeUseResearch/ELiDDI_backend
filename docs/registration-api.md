@@ -178,7 +178,7 @@ curl -X POST "$BACKEND/registration/respondents/status" \
 - `submittedDays`: the number of distinct days with a complete Diary.
 - `questionnaire`: where the Respondent is with the study's questionnaire: `not started`
   (also when there is no record), `in progress`, `submitted` or `ineligible`. It
-  is the state only, never an answer. Revoking keeps the record; erase removes it.
+  is the state only, never an answer, and only of the `main` form: another form (`after_day`, say) is not counted. Revoking keeps the records; erase removes them.
 - `lastActiveAt`: the latest save, submission or login (UTC), or `null`.
 - `respondentId`: as for register.
 - `revoked`: whether the Respondent has been revoked.

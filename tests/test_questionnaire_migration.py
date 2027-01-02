@@ -45,7 +45,7 @@ def test_a_database_with_data_keeps_all_of_it(conn, tmp_path):
         "INSERT INTO registration_log (operation, experiment_id, count) VALUES ('register', 'e', 1)"
     )
 
-    assert db.migrate(conn, db.MIGRATIONS_DIR) == [5]
+    assert db.migrate(conn, db.MIGRATIONS_DIR) == [5, 6]
 
     for table, expected in [
         ('respondents', 1), ('tokens', 1), ('diary_states', 1), ('submissions', 1), ('registration_log', 1),
@@ -113,4 +113,36 @@ def test_a_new_row_starts_empty_with_a_time(conn):
 def test_the_table_has_no_column_that_could_hold_a_code_or_a_key(conn):
     db.migrate(conn, db.MIGRATIONS_DIR)
     columns = [row['name'] for row in conn.execute('PRAGMA table_info(questionnaires)')]
-    assert columns == ['respondent_id', 'experiment_id', 'state', 'section', 'answers', 'updated_at', 'submitted_at']
+    assert columns == [
+        'respondent_id', 'experiment_id', 'form', 'state', 'section', 'answers', 'updated_at', 'submitted_at',
+    ]
+
+
+# ---- forms (ELiDDI#558)
+
+def test_existing_rows_become_the_main_form_with_everything_else_kept(conn, tmp_path):
+    db.migrate(conn, migrations_up_to(tmp_path, 5))
+    add_respondent(conn, 'r1')
+    conn.execute(
+        "INSERT INTO questionnaires (respondent_id, experiment_id, state, section, answers, submitted_at)"
+        " VALUES ('r1', 'mumtime', 'submitted', 3, '{\"a\": 1}', '2026-10-27T09:00:00Z')"
+    )
+
+    db.migrate(conn, db.MIGRATIONS_DIR)
+
+    row = conn.execute('SELECT * FROM questionnaires').fetchone()
+    assert (row['form'], row['state'], row['section'], row['answers'], row['submitted_at']) == (
+        'main', 'submitted', 3, '{"a": 1}', '2026-10-27T09:00:00Z')
+
+
+def test_one_row_per_respondent_study_and_form(conn):
+    db.migrate(conn, db.MIGRATIONS_DIR)
+    add_respondent(conn, 'r1')
+    add_questionnaire(conn, 'r1')
+    conn.execute(
+        "INSERT INTO questionnaires (respondent_id, experiment_id, form, state) VALUES ('r1', 'mumtime', 'after_day', 'in progress')"
+    )
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "INSERT INTO questionnaires (respondent_id, experiment_id, form, state) VALUES ('r1', 'mumtime', 'after_day', 'in progress')"
+        )

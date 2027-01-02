@@ -1,4 +1,5 @@
 import json
+import re
 
 from flask import Blueprint, current_app, g, jsonify, request
 
@@ -16,6 +17,13 @@ questionnaire = Blueprint('questionnaire', __name__)
 #   ineligible    the questionnaire found the Respondent outside the study
 #   submitted     final: no more saves
 NOT_STARTED = 'not started'
+
+# A Respondent may have more than one record in a study, told apart by a form
+# name (ELiDDI#558). `main` is the questionnaire the diary's gate reads through
+# /progress; any other form (`after_day`, say) is kept on its own and never
+# blocks the diary. It is the `form` query parameter; absent means `main`.
+MAIN_FORM = 'main'
+FORM = re.compile(r'[a-z0-9_]{1,32}')
 SAVEABLE = ('in progress', 'ineligible')  # what a draft may say about itself
 
 
@@ -27,12 +35,20 @@ def empty(experiment_id):
     return {'experimentID': experiment_id, 'state': NOT_STARTED, 'section': 0, 'answers': {}}
 
 
-def read(conn, respondent_id, experiment_id):
+def read(conn, respondent_id, experiment_id, form=MAIN_FORM):
     return conn.execute(
         'SELECT state, section, answers, submitted_at FROM questionnaires'
-        ' WHERE respondent_id = ? AND experiment_id = ?',
-        (respondent_id, experiment_id),
+        ' WHERE respondent_id = ? AND experiment_id = ? AND form = ?',
+        (respondent_id, experiment_id, form),
     ).fetchone()
+
+
+# The form this request is about: (name, None), or (None, the error response)
+def requested_form():
+    form = request.args.get('form', MAIN_FORM)
+    if not FORM.fullmatch(form):
+        return None, (jsonify(error='form must be 1 to 32 lowercase letters, digits or underscores'), 422)
+    return form, None
 
 
 def snapshot(experiment_id, row):
@@ -99,7 +115,10 @@ def get_questionnaire(experiment_id):
     failure = check_access(experiment_id)
     if failure is not None:
         return failure
-    return no_store(jsonify(snapshot(experiment_id, read(db.get_db(), g.respondent_id, experiment_id))))
+    form, failure = requested_form()
+    if failure is not None:
+        return failure
+    return no_store(jsonify(snapshot(experiment_id, read(db.get_db(), g.respondent_id, experiment_id, form))))
 
 
 # Saves a draft: the section reached and all the answers so far, replacing what
@@ -108,6 +127,9 @@ def get_questionnaire(experiment_id):
 @questionnaire.put('/questionnaire/<experiment_id>')
 def save_draft(experiment_id):
     failure = check_access(experiment_id)
+    if failure is not None:
+        return failure
+    form, failure = requested_form()
     if failure is not None:
         return failure
     body, failure = read_body()
@@ -125,15 +147,15 @@ def save_draft(experiment_id):
 
     conn = db.get_db()
     with db.transaction(conn):
-        row = read(conn, g.respondent_id, experiment_id)
+        row = read(conn, g.respondent_id, experiment_id, form)
         if row is not None and row['state'] == 'submitted':
             return jsonify(error='the questionnaire has been submitted and cannot be changed'), 409
         conn.execute(
-            'INSERT INTO questionnaires (respondent_id, experiment_id, state, section, answers, updated_at)'
-            ' VALUES (?, ?, ?, ?, ?, ?)'
-            ' ON CONFLICT (respondent_id, experiment_id) DO UPDATE SET state = excluded.state,'
+            'INSERT INTO questionnaires (respondent_id, experiment_id, form, state, section, answers, updated_at)'
+            ' VALUES (?, ?, ?, ?, ?, ?, ?)'
+            ' ON CONFLICT (respondent_id, experiment_id, form) DO UPDATE SET state = excluded.state,'
             ' section = excluded.section, answers = excluded.answers, updated_at = excluded.updated_at',
-            (g.respondent_id, experiment_id, state, section, json.dumps(answers), auth.to_text(auth.utcnow())),
+            (g.respondent_id, experiment_id, form, state, section, json.dumps(answers), auth.to_text(auth.utcnow())),
         )
     return no_store(jsonify(state=state))
 
@@ -145,6 +167,9 @@ def save_draft(experiment_id):
 @questionnaire.post('/questionnaire/<experiment_id>/submit')
 def submit(experiment_id):
     failure = check_access(experiment_id)
+    if failure is not None:
+        return failure
+    form, failure = requested_form()
     if failure is not None:
         return failure
     request.max_content_length = current_app.config['QUESTIONNAIRE_MAX_BYTES']
@@ -161,7 +186,7 @@ def submit(experiment_id):
 
     conn = db.get_db()
     with db.transaction(conn):
-        row = read(conn, g.respondent_id, experiment_id)
+        row = read(conn, g.respondent_id, experiment_id, form)
         if row is not None and row['state'] == 'submitted':
             return no_store(jsonify(state='submitted'))
         if row is not None and row['state'] == 'ineligible':
@@ -171,20 +196,21 @@ def submit(experiment_id):
         now = auth.to_text(auth.utcnow())
         if row is None:
             conn.execute(
-                'INSERT INTO questionnaires (respondent_id, experiment_id, state, answers, updated_at, submitted_at)'
-                " VALUES (?, ?, 'submitted', ?, ?, ?)",
-                (g.respondent_id, experiment_id, json.dumps(answers), now, now),
+                'INSERT INTO questionnaires (respondent_id, experiment_id, form, state, answers, updated_at, submitted_at)'
+                " VALUES (?, ?, ?, 'submitted', ?, ?, ?)",
+                (g.respondent_id, experiment_id, form, json.dumps(answers), now, now),
             )
         else:
             conn.execute(
                 "UPDATE questionnaires SET state = 'submitted', answers = ?, updated_at = ?, submitted_at = ?"
-                ' WHERE respondent_id = ? AND experiment_id = ?',
-                (json.dumps(answers) if answers is not None else row['answers'], now, now, g.respondent_id, experiment_id),
+                ' WHERE respondent_id = ? AND experiment_id = ? AND form = ?',
+                (json.dumps(answers) if answers is not None else row['answers'], now, now, g.respondent_id, experiment_id, form),
             )
     return no_store(jsonify(state='submitted'))
 
 
-# What the diary reads to decide whether to let a Respondent in
+# What the diary reads to decide whether to let a Respondent in. Only the main
+# form counts: a post-day form must never lock a Respondent out of the diary
 @questionnaire.get('/progress')
 def progress():
     experiment_id = request.args.get('experimentID')

@@ -247,3 +247,54 @@ def test_erasing_a_respondent_removes_the_questionnaire(client, h, app):
     conn.execute('DELETE FROM respondents WHERE id = ?', (app.rid,))
     conn.close()
     assert rows(app, 'SELECT * FROM questionnaires') == []
+
+
+# ---- forms (ELiDDI#558): a post-day form has its own record and never touches /progress
+
+def test_a_form_has_its_own_record_and_the_main_one_is_untouched(client, h, app):
+    put(client, h)
+    assert client.put('/questionnaire/mumtime?form=after_day', json={'section': 2, 'answers': {'d1': 'x'}}, headers=h).status_code == 200
+
+    main = client.get('/questionnaire/mumtime', headers=h).get_json()
+    after = client.get('/questionnaire/mumtime?form=after_day', headers=h).get_json()
+
+    assert (main['section'], main['answers']) == (1, ANSWERS)
+    assert (after['state'], after['section'], after['answers']) == ('in progress', 2, {'d1': 'x'})
+    assert [r['form'] for r in rows(app, 'SELECT form FROM questionnaires ORDER BY form')] == ['after_day', 'main']
+
+
+def test_a_form_nobody_has_saved_is_not_started(client, h):
+    put(client, h)
+    assert client.get('/questionnaire/mumtime?form=after_day', headers=h).get_json()['state'] == 'not started'
+
+
+def test_progress_reads_only_the_main_form(client, h):
+    client.put('/questionnaire/mumtime?form=after_day', json={'section': 0, 'answers': {}}, headers=h)
+    assert client.get('/progress?experimentID=mumtime', headers=h).get_json() == {'questionnaire': 'not started'}
+
+    client.post('/questionnaire/mumtime/submit', json={'answers': ANSWERS}, headers=h)
+    client.put('/questionnaire/mumtime?form=after_day', json={'section': 1, 'answers': {'d1': 'x'}}, headers=h)
+    assert client.get('/progress?experimentID=mumtime', headers=h).get_json() == {'questionnaire': 'submitted'}
+
+
+def test_submitting_a_form_leaves_the_others_alone(client, h):
+    client.put('/questionnaire/mumtime?form=after_day', json={'section': 1, 'answers': {'d1': 'x'}}, headers=h)
+    assert client.post('/questionnaire/mumtime/submit?form=after_day', headers=h).get_json() == {'state': 'submitted'}
+
+    assert client.get('/questionnaire/mumtime?form=after_day', headers=h).get_json()['state'] == 'submitted'
+    assert client.put('/questionnaire/mumtime?form=after_day', json={'section': 1, 'answers': {}}, headers=h).status_code == 409
+    assert client.get('/progress?experimentID=mumtime', headers=h).get_json() == {'questionnaire': 'not started'}
+    assert put(client, h).status_code == 200  # the main questionnaire can still be saved
+
+
+@pytest.mark.parametrize('form', ['', 'After', 'a-b', 'a b', 'x' * 33, 'main%2Fx'])
+def test_a_malformed_form_is_422_everywhere_and_stores_nothing(client, h, app, form):
+    assert client.get('/questionnaire/mumtime', query_string={'form': form}, headers=h).status_code == 422
+    assert client.put('/questionnaire/mumtime', query_string={'form': form}, json={'section': 0, 'answers': {}}, headers=h).status_code == 422
+    assert client.post('/questionnaire/mumtime/submit', query_string={'form': form}, json={'answers': {}}, headers=h).status_code == 422
+    assert rows(app, 'SELECT * FROM questionnaires') == []
+
+
+def test_naming_the_main_form_is_the_same_as_leaving_it_out(client, h):
+    put(client, h)
+    assert client.get('/questionnaire/mumtime?form=main', headers=h).get_json() == client.get('/questionnaire/mumtime', headers=h).get_json()

@@ -470,3 +470,15 @@ def test_unknown_revoke_and_erase_results_carry_no_id(client, app):
     assert 'respondentId' not in status(client, [item('nope')])[0]
     assert 'respondentId' not in call(client, 'revoke', [item('a')]).get_json()['results'][0]
     assert 'respondentId' not in call(client, 'erase', [item('a')]).get_json()['results'][0]
+
+
+def test_status_questionnaire_is_the_main_form_only(client, app):
+    register(client, [item()])
+    rid = rows(app, 'SELECT id FROM respondents')[0]['id']
+    conn = db.connect(app.config['DATABASE'])
+    conn.execute(
+        "INSERT INTO questionnaires (respondent_id, experiment_id, form, state) VALUES (?, 'mumtime', 'after_day', 'submitted')",
+        (rid,),
+    )
+    conn.close()
+    assert status(client, [item()])[0]['questionnaire'] == 'not started'

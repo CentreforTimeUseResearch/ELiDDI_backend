@@ -73,16 +73,17 @@ def build_export(conn, experiment_id=None):
 # the JSON the questionnaire sent, exactly as received. `respondentId` is the
 # same opaque id as on the Diary rows and in the registration results.
 def questionnaires(conn, experiment_id=None):
-    query = 'SELECT respondent_id, experiment_id, state, submitted_at, answers FROM questionnaires'
+    query = 'SELECT respondent_id, experiment_id, form, state, submitted_at, answers FROM questionnaires'
     params = ()
     if experiment_id is not None:
         query += ' WHERE experiment_id = ?'
         params = (experiment_id,)
-    rows = conn.execute(query + ' ORDER BY experiment_id, respondent_id', params).fetchall()
+    rows = conn.execute(query + ' ORDER BY experiment_id, respondent_id, form', params).fetchall()
     return [
         {
             'respondentId': row['respondent_id'],
             'experimentID': row['experiment_id'],
+            'form': row['form'],
             'state': row['state'],
             'submittedAt': row['submitted_at'],
             'answers': json.loads(row['answers']),
