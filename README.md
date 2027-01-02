@@ -54,7 +54,7 @@ Tables (see `app/migrations/0001_initial.sql` for the columns and the reasoning)
 | `diary_states`      | a Respondent's in-progress state, with a revision number                                                                                                                                                   |
 | `submissions`       | each Diary sent through `POST /submit`, as received                                                                                                                                                        |
 | `registration_log`  | one row per registration call: when, which operation, which study, how many (never a code, key or reference)                                                                                               |
-| `questionnaires`    | one row per Respondent and study for the questionnaire: its state, the section reached and the answers exactly as the questionnaire sent them (the server does not read them); removed with the Respondent |
+| `questionnaires`    | one row per Respondent, study and form for the questionnaire (`main` unless a `form` is named): its state, the section reached and the answers exactly as the questionnaire sent them (the server does not read them); removed with the Respondent |
 | `schema_migrations` | which migrations have been applied                                                                                                                                                                         |
 
 ### Migrations
@@ -182,6 +182,8 @@ POST /questionnaire/<experimentID>/submit   <- { answers? }
 GET  /progress?experimentID=<id>
      -> 200 { questionnaire: "not started" | "in progress" | "submitted" | "ineligible" }
 ```
+
+**Forms.** The three questionnaire calls take an optional `?form=<name>` (1 to 32 lowercase letters, digits or underscores; anything else is `422`). A Respondent has one record per study and form; leaving it out, or saying `main`, is the questionnaire the diary's gate waits for. Another form, such as `after_day` (a questionnaire shown after a submitted diary day, ELiDDI ADR 0013), is kept on its own: saving or submitting it never changes the main record. `GET /progress` and the registration `questionnaire` status read only the `main` form, so a form that is still in progress never locks a Respondent out of the diary. Erasing a Respondent removes every form.
 
 `answers` is any JSON object and is stored exactly as sent; the server does not know the questions and checks none of them. `submit` may carry the final `answers`, so the last section is never lost between a save and the submit. After `submitted`, a save is `409`; an `ineligible` Respondent cannot submit (`409`) but may save again. Other errors: `400` body is not a JSON object, `422` bad `section`, `answers` or `state`, `413` over `ELIDDI_QUESTIONNAIRE_MAX_BYTES` (default 200,000). The questionnaire's origin goes in `ELIDDI_CORS_ORIGINS`.
 

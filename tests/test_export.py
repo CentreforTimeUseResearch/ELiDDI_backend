@@ -253,6 +253,7 @@ def test_questionnaires_are_listed_with_state_answers_and_the_diary_respondent_i
         {
             'respondentId': app.first,
             'experimentID': 'stratus',
+            'form': 'main',
             'state': 'submitted',
             'submittedAt': '2026-10-27T09:00:00Z',
             'answers': answers,

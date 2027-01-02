@@ -236,7 +236,7 @@ def status():
             (rid,),
         ).fetchone()
         record = conn.execute(
-            'SELECT state FROM questionnaires WHERE respondent_id = ? AND experiment_id = ?',
+            'SELECT state FROM questionnaires WHERE respondent_id = ? AND experiment_id = ? AND form = \'main\'',
             (rid, item['experimentID']),
         ).fetchone()
         last_login = conn.execute('SELECT MAX(created_at) FROM tokens WHERE respondent_id = ?', (rid,)).fetchone()[0]
